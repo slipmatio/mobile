@@ -1,0 +1,9 @@
+[global]
+line-length = 100
+disable = ["MD033", "MD041"]
+exclude = [".git", ".venv"]
+respect-gitignore = true
+
+[MD013]
+reflow = true
+reflow-mode = "default"
