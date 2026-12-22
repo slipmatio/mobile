@@ -6,6 +6,8 @@ struct ChatView: View {
     let open: (ChatScreen) -> Void
     @State private var problem: String?
     @State private var photo: PhotoItem?
+    /// The place in the draft where the user types. See `ComposerField`.
+    @State private var caret: Int?
 
     var body: some View {
         content
@@ -35,13 +37,17 @@ struct ChatView: View {
         // The keyboard must make the list smaller, or it covers the newest messages.
         VStack(spacing: 0) {
             messages
-            MessageComposer(chat: chat)
+                .overlay(alignment: .bottom) { mentionList }
+            MessageComposer(chat: chat, caret: $caret)
         }
         #else
         messages
-            .chatBar { MessageComposer(chat: chat) }
+            .overlay(alignment: .bottom) { mentionList }
+            .chatBar { MessageComposer(chat: chat, caret: $caret) }
         #endif
     }
+
+    private var mentionList: some View { MentionList(chat: chat, caret: $caret) }
 
     @ViewBuilder private var messages: some View {
         if chat.hasHistory, !chat.messages.isEmpty {

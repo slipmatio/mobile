@@ -1,0 +1,184 @@
+import SwiftUI
+
+/// The text field for a message. It colors the mentions, which `TextField` cannot do on iOS.
+struct ComposerField: View {
+    @Binding var text: String
+    /// The UTF-16 offset of the caret, or `nil` if the user is not typing or has selected text. To move the caret, change
+    /// it together with the text.
+    @Binding var caret: Int?
+    let mentions: [Range<Int>]
+
+    #if os(iOS)
+    var body: some View {
+        ComposerTextView(text: $text, caret: $caret, mentions: mentions)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("Message")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Color(uiColor: .placeholderText))
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.vertical, 10)
+    }
+    #else
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField("Message", text: $text, selection: selection, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(6)
+            .font(.system(size: 17))
+            .foregroundStyle(.white)
+            .focused($isFocused)
+            .onChange(of: isFocused) {
+                if !isFocused { caret = nil }
+            }
+            #if os(Android)
+            .textFieldContentPadding(top: 10, leading: 16, bottom: 10, trailing: 0)
+            .composeModifier {
+                MentionFieldModifier(mentions: mentions.flatMap { [$0.lowerBound, $0.upperBound] }, hex: Theme.linkHex) {
+                    caret = $0 < 0 ? nil : $0
+                }
+            }
+            #endif
+    }
+
+    /// Only moves the caret. `MentionFieldModifier` reports where it is, because Skip cannot read a `TextSelection`.
+    private var selection: Binding<TextSelection?> {
+        Binding {
+            caret.map { offset in
+                let index = String.Index(utf16Offset: min(offset, text.utf16.count), in: text)
+                return TextSelection(insertionPoint: TextSelectionIndex(index, in: text))
+            }
+        } set: { _ in }
+    }
+    #endif
+}
+
+#if os(iOS)
+private struct ComposerTextView: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var caret: Int?
+    let mentions: [Range<Int>]
+
+    private static let font = UIFont.systemFont(ofSize: 17)
+    private static let maxHeight = (font.lineHeight * 6).rounded(.up)
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.delegate = context.coordinator
+        view.backgroundColor = .clear
+        view.font = Self.font
+        view.textColor = .white
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.isScrollEnabled = false
+        view.accessibilityLabel = "Message"
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.field = self
+        if view.text != text {
+            context.coordinator.isUpdating = true
+            view.text = text
+            view.selectedRange = NSRange(location: caret ?? text.utf16.count, length: 0)
+            context.coordinator.isUpdating = false
+        }
+        colorMentions(in: view)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: UITextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0, width < .infinity else { return nil }
+        let height = view.sizeThatFits(CGSize(width: width, height: .infinity)).height.rounded(.up)
+        view.isScrollEnabled = height > Self.maxHeight
+        return CGSize(width: width, height: min(height, Self.maxHeight))
+    }
+
+    private func colorMentions(in view: UITextView) {
+        // An input method, such as the one for Japanese, styles the text that it is still composing.
+        guard view.markedTextRange == nil else { return }
+        let storage = view.textStorage
+        storage.beginEditing()
+        storage.addAttribute(.foregroundColor, value: UIColor.white, range: NSRange(location: 0, length: storage.length))
+        for mention in mentions where mention.upperBound <= storage.length {
+            storage.addAttribute(.foregroundColor, value: UIColor(Theme.link), range: NSRange(mention))
+        }
+        storage.endEditing()
+        // Text after a mention would take its color.
+        view.typingAttributes = [.font: Self.font, .foregroundColor: UIColor.white]
+    }
+
+    @MainActor final class Coordinator: NSObject, UITextViewDelegate {
+        var field: ComposerTextView
+        /// SwiftUI does not allow changes of its state while it updates a view.
+        var isUpdating = false
+
+        init(_ field: ComposerTextView) {
+            self.field = field
+        }
+
+        func textViewDidChange(_ view: UITextView) { report(view, isEditing: true) }
+        func textViewDidChangeSelection(_ view: UITextView) { report(view, isEditing: view.isFirstResponder) }
+        func textViewDidBeginEditing(_ view: UITextView) { report(view, isEditing: true) }
+        func textViewDidEndEditing(_ view: UITextView) { report(view, isEditing: false) }
+
+        private func report(_ view: UITextView, isEditing: Bool) {
+            guard !isUpdating else { return }
+            let selection = view.selectedRange
+            let caret = isEditing && selection.length == 0 ? selection.location : nil
+            if field.text != view.text { field.text = view.text }
+            if field.caret != caret { field.caret = caret }
+        }
+    }
+}
+#endif
+
+#if SKIP
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+
+/// Colors the mentions in a text field, and reports the caret, or -1 if there is a selection.
+struct MentionFieldModifier: ContentModifier {
+    /// The start and the end of each mention in turn, because Skip cannot bridge an array of ranges.
+    let mentions: [Int]
+    let hex: Int
+    let onMove: (Int) -> Void
+
+    // For the reason, see "passing non-escaping parameter" in `learnings.md`.
+    init(mentions: [Int], hex: Int, onMove: @escaping (Int) -> Void) {
+        self.mentions = mentions
+        self.hex = hex
+        self.onMove = onMove
+    }
+
+    func modify(view: any View) -> any View {
+        let color = androidx.compose.ui.graphics.Color(red: (hex >> 16) & 0xFF, green: (hex >> 8) & 0xFF, blue: hex & 0xFF)
+        return view.material3TextField { options in
+            options.copy(
+                onValueChange: { value in
+                    onMove(value.selection.collapsed ? value.selection.start : -1)
+                    options.onValueChange(value)
+                },
+                visualTransformation: VisualTransformation { text in
+                    let styled = AnnotatedString.Builder(text)
+                    for index in stride(from: 0, to: mentions.count, by: 2) {
+                        if mentions[index + 1] <= text.length {
+                            styled.addStyle(SpanStyle(color: color), mentions[index], mentions[index + 1])
+                        }
+                    }
+                    return TransformedText(styled.toAnnotatedString(), OffsetMapping.Identity)
+                })
+        }
+    }
+}
+#endif

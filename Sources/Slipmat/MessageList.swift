@@ -11,6 +11,8 @@ struct MessageList: View {
     @State private var isAtEnd: Bool
     @State private var isScrolling = false
     @State private var isLoadingOlder = false
+    /// The list is at its end if the distance is not larger.
+    nonisolated fileprivate static let endMargin: CGFloat = 60
 
     init(chat: Chat, openPhoto: @escaping (URL) -> Void, openProfile: @escaping (_ pid: String) -> Void) {
         self.chat = chat
@@ -35,11 +37,12 @@ struct MessageList: View {
                 }
                 .padding(.top, 8)
             }
-            .chatScrolling(keepsEnd: isAtEnd || isLoadingOlder, isScrolling: $isScrolling) { isNearEnd in
-                // The end also moves when rows get their real heights and when bars or the keyboard come in.
-                if isNearEnd || isScrolling {
-                    isAtEnd = isNearEnd
-                } else if isAtEnd {
+            .chatScrolling(keepsEnd: isAtEnd || isLoadingOlder, isScrolling: $isScrolling) { distance in
+                // The end also moves when rows get their real heights and when bars, the keyboard or a new line in the
+                // composer come in.
+                if isScrolling || !isAtEnd {
+                    isAtEnd = distance <= Self.endMargin
+                } else if distance > 1 {
                     scrollToEnd(proxy)
                 }
             }
@@ -147,9 +150,9 @@ struct MessageList: View {
 }
 
 private extension View {
-    /// Starts at the newest message, and reports whether it is on screen each time the distance to it changes.
+    /// Starts at the newest message, and reports the distance to it each time it changes.
     @ViewBuilder func chatScrolling(
-        keepsEnd: Bool, isScrolling: Binding<Bool>, onMove: @escaping (_ isNearEnd: Bool) -> Void
+        keepsEnd: Bool, isScrolling: Binding<Bool>, onMove: @escaping (_ distance: CGFloat) -> Void
     ) -> some View {
         #if os(Android)
         self
@@ -161,7 +164,7 @@ private extension View {
                 // they come below.
                 .defaultScrollAnchor(keepsEnd ? .bottom : .top, for: .sizeChanges)
                 .onScrollPhaseChange { isScrolling.wrappedValue = $1.isScrolling }
-                .onScrollGeometryChange(for: CGFloat.self, of: \.distanceToEnd) { onMove($1 <= ScrollEnd.margin) }
+                .onScrollGeometryChange(for: CGFloat.self, of: \.distanceToEnd) { onMove($1) }
         } else {
             defaultScrollAnchor(.bottom)
         }
@@ -200,12 +203,11 @@ private extension ScrollGeometry {
 
 @available(iOS 18, macOS 15, *)
 private struct ScrollEnd: Equatable {
-    static let margin: CGFloat = 60
     let isNear: Bool
     let height: CGFloat
 
     init(_ geometry: ScrollGeometry) {
-        isNear = geometry.distanceToEnd <= Self.margin
+        isNear = geometry.distanceToEnd <= MessageList.endMargin
         height = geometry.containerSize.height
     }
 }

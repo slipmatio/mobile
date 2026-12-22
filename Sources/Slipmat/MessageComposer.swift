@@ -3,6 +3,7 @@ import SwiftUI
 struct MessageComposer: View {
     @Environment(ChatSession.self) private var chats
     @Bindable var chat: Chat
+    @Binding var caret: Int?
     @State private var problem: String?
     private static let maxLength = 300
 
@@ -15,16 +16,7 @@ struct MessageComposer: View {
                     .padding(.horizontal, 14)
             }
             HStack(alignment: .bottom, spacing: 0) {
-                TextField("Message", text: $chat.draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(6)
-                    .font(.system(size: 17))
-                    .foregroundStyle(.white)
-                    #if !os(Android)
-                    // The Android field has its own padding.
-                    .padding(.leading, 16)
-                    .padding(.vertical, 10)
-                    #endif
+                ComposerField(text: $chat.draft, caret: $caret, mentions: chats.mentionRanges(in: chat))
                 Button(action: send) {
                     Symbol("arrow.up", size: 16)
                         .foregroundStyle(.white)

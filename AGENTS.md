@@ -12,9 +12,9 @@ Pre-alpha.
   - [x] Message history, live messages, sending
   - [x] Channel info
   - [x] User profiles
-  - [ ] @-complete
-  - [ ] Uploads
+  - [x] @-complete
   - [ ] Embeds / rich messages
+  - [ ] Uploads
   - [ ] Commands
 - [ ] Events
   - [ ] Upcoming / live event list

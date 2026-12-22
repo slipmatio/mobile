@@ -193,3 +193,18 @@ first row, so `onAppear` runs there.
 - Until the user scrolls, call `scrollTo` again each time the distance to the end changes. Use
   `onScrollPhaseChange` to know who scrolls.
 - Before the first row loads more rows, wait a moment in `task`, which ends when the row disappears.
+
+## Android: a view appears without its transition
+
+Skip animates the children of a stack only if all of them have an ID, so add `.id` after
+`.transition`. The stack then also resizes with a delay: a child that gets smaller stays at the old
+place for 0.3 seconds. Give the child a frame that keeps its size, such as `maxHeight: .infinity`.
+
+## Android: "passing non-escaping parameter 'p_1' to function expecting an '@escaping' closure"
+
+The error is in a `_Bridge.swift` file. A type in an `#if SKIP` block has a closure property and no
+`init`. Write the `init`, with `@escaping`.
+
+## iOS: the layers of a view show through each other while it fades on glass
+
+`compositingGroup` does not help inside `glassEffect`. Use `drawingGroup`.

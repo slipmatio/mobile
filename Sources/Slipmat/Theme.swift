@@ -10,7 +10,9 @@ enum Theme {
     static let friend = Color(hex: 0x4FD08A)
     static let supporter = Color(hex: 0xFF7088)
     static let quietBadge = Color(hex: 0x4A5668)
-    static let link = Color(hex: 0x7AB8FF)
+    static let link = Color(hex: linkHex)
+    /// For Kotlin code, which cannot take a `Color`.
+    static let linkHex = 0x7AB8FF
     static let panel = Color(hex: 0x1B222C)
     static let bubble = Color(hex: 0x202A36)
     static let ownBubble = Color(hex: 0x2067CC)
