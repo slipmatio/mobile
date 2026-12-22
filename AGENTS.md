@@ -8,7 +8,8 @@ Pre-alpha.
 
 - [x] Authentication
 - [ ] Chat
-  - [ ] Channel list, message history, live messages, sending
+  - [x] Channel list
+  - [ ] Message history, live messages, sending
   - [ ] @-complete
   - [ ] User profiles
   - [ ] Uploads

@@ -3,6 +3,12 @@ import Observation
 import SkipFuse
 import SkipKeychain
 
+struct Account: Decodable {
+    let pid: String
+    let username: String
+    let photoUrl: String?
+}
+
 @MainActor @Observable final class Session {
     enum State {
         case restoring
@@ -10,7 +16,7 @@ import SkipKeychain
         case signedOut
         case connecting
         case waitingForBrowser
-        case signedIn(API)
+        case signedIn(API, Account)
         case signingOut
     }
 
@@ -38,8 +44,7 @@ import SkipKeychain
                 return
             }
             let api = API(key: key)
-            _ = try await api.get("account/hello/")
-            state = .signedIn(api)
+            state = try await .signedIn(api, API.decode(api.get("account/hello/")))
         } catch let error as APIError where error.status == 401 {
             expire(error)
         } catch {
@@ -80,7 +85,7 @@ import SkipKeychain
     }
 
     func signOut() async {
-        guard case .signedIn(let api) = state else { return }
+        guard case .signedIn(let api, _) = state else { return }
         state = .signingOut
         do {
             try deleteKey()

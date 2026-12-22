@@ -97,3 +97,18 @@ dialog. The user must answer it with "Always Allow".
 
 `.frame(maxWidth: 480)` on a narrower screen makes the content 480 wide. Android does not clamp it
 to the screen as iOS does. Use `maxWidth: .infinity` with padding.
+
+## Android: a chevron in each list row
+
+Skip draws it in every `NavigationLink` in a `List`, and `.buttonStyle(.plain)` does not remove it.
+Use a `Button` that appends to the path of the `NavigationStack`.
+
+## Android: huge tab icons
+
+Skip shows an SVG image in `tabItem` at the wrong size. Make the image resizable, with a frame of 16
+points: Skip then scales it by 1.5. On iOS, the icon must stay a plain image.
+
+## Crash in `_swift_reportExclusivityConflict`
+
+`state?.count = count + 1` crashes if `count` reads the same `@Observable` property. Change a local
+copy, then assign it.

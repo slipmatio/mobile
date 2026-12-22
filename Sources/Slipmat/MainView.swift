@@ -1,0 +1,58 @@
+import SwiftUI
+
+/// The app after sign-in: one tab for each main part.
+struct MainView: View {
+    private enum Tab: Hashable {
+        case events, chat, community
+    }
+
+    @Environment(Session.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
+    @State var chats: ChatSession
+    @State private var tab = Tab.chat
+
+    var body: some View {
+        TabView(selection: $tab) {
+            PlaceholderView(title: "Events", symbol: "waveform")
+                .tabItem { SymbolLabel("Events", symbol: "waveform") }
+                .tag(Tab.events)
+            ChatListView()
+                .tabItem { SymbolLabel("Chat", symbol: "bubble.left.fill") }
+                .badge(chats.unreadCount)
+                .tag(Tab.chat)
+            PlaceholderView(title: "Community", symbol: "person.2.fill")
+                .tabItem { SymbolLabel("Community", symbol: "person.2.fill") }
+                .tag(Tab.community)
+        }
+        .tint(Theme.accent)
+        .environment(chats)
+        // The system closes sockets in the background, so reconnect at once when the app returns.
+        .task(id: scenePhase == .background) {
+            guard scenePhase != .background else { return }
+            do {
+                try await chats.run()
+            } catch let error as APIError {
+                session.expire(error)
+            } catch {}
+        }
+    }
+}
+
+struct PlaceholderView: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                Symbol(symbol, size: 44)
+                Text("Coming soon")
+                    .font(.headline)
+            }
+            .foregroundStyle(Theme.muted)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .themedScreen()
+            .navigationTitle(title)
+        }
+    }
+}

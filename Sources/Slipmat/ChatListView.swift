@@ -1,0 +1,267 @@
+import SwiftUI
+
+struct ChatListView: View {
+    @Environment(Session.self) private var session
+    @Environment(ChatSession.self) private var chats
+    @State private var search = ""
+    @State private var problem: String?
+    @State private var path: [String] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            list
+                .themedScreen()
+                .navigationTitle(chats.isConnected ? "Chats" : "Connecting…")
+                .toolbar { accountItem }
+                .navigationDestination(for: String.self) { slug in
+                    if let chat = chats.chat(slug) { ChatView(chat: chat) }
+                }
+        }
+        .alert("Could not save the change", isPresented: hasProblem) {
+            Button("OK") {}
+        } message: {
+            Text(problem ?? "")
+        }
+    }
+
+    @ViewBuilder private var list: some View {
+        let all = chats.sortedChats
+        let found = all.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+        List {
+            ForEach(found) { chat in
+                link(to: chat)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    .listRowBackground(Theme.background)
+                    .listRowSeparator(.hidden, edges: .top)
+                    .swipeActions(edge: .leading) {
+                        let isPinned = chats.pinnedSlugs.contains(chat.slug)
+                        Button {
+                            change { try await chats.togglePin(chat) }
+                        } label: {
+                            SymbolLabel(isPinned ? "Unpin" : "Pin", symbol: isPinned ? "pin.slash.fill" : "pin.fill")
+                        }
+                        .tint(Theme.accent)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button {
+                            change { try await chats.toggleMute(chat) }
+                        } label: {
+                            SymbolLabel(
+                                chat.isMuted ? "Unmute" : "Mute",
+                                symbol: chat.isMuted ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                        }
+                        .tint(Theme.quietBadge)
+                    }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .animation(.default, value: found.map(\.slug))
+        .searchable(text: $search, placement: searchPlacement, prompt: "Search")
+        .overlay {
+            if chats.loadCount == 0 {
+                ProgressView()
+            } else if found.isEmpty {
+                Text(all.isEmpty ? "No chats yet" : "No matching chats")
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    @ViewBuilder private func link(to chat: Chat) -> some View {
+        #if os(Android)
+        // Skip draws a chevron in a navigation link, and cannot tint a separator.
+        Button {
+            path.append(chat.slug)
+        } label: {
+            ChatRow(chat: chat)
+        }
+        #else
+        NavigationLink(value: chat.slug) {
+            ChatRow(chat: chat)
+        }
+        .navigationLinkIndicatorVisibility(.hidden)
+        .listRowSeparatorTint(Theme.line)
+        #endif
+    }
+
+    @ToolbarContentBuilder private var accountItem: some ToolbarContent {
+        #if os(iOS)
+        if #available(iOS 26, *) {
+            // The avatar is a full button, so it needs no glass around it.
+            ToolbarItem(placement: .topBarLeading) {
+                accountMenu
+                    .padding(.leading, -8)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarLeading) { accountMenu }
+        }
+        #else
+        ToolbarItem(placement: .topBarLeading) { accountMenu }
+        #endif
+    }
+
+    private var accountMenu: some View {
+        Menu {
+            Button("Sign out") {
+                Task { await session.signOut() }
+            }
+        } label: {
+            Avatar(
+                photoURL: chats.account.photoUrl.flatMap { URL(string: $0) },
+                initials: Avatar.initials(of: chats.account.username), colorKey: chats.account.pid, size: 36)
+        }
+        .accessibilityLabel("Account")
+    }
+
+    private var searchPlacement: SearchFieldPlacement {
+        #if os(iOS)
+        .navigationBarDrawer(displayMode: .always)
+        #else
+        .automatic
+        #endif
+    }
+
+    private var hasProblem: Binding<Bool> {
+        Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
+    }
+
+    private func change(_ action: @escaping @MainActor () async throws -> Void) {
+        Task {
+            do {
+                try await action()
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+    }
+}
+
+struct ChatRow: View {
+    @Environment(ChatSession.self) private var chats
+    let chat: Chat
+
+    var body: some View {
+        HStack(spacing: 12) {
+            avatar
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(chat.name)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if chat.isMuted {
+                        Symbol("speaker.slash.fill", size: 11)
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Spacer(minLength: 8)
+                    if let last {
+                        Text(Self.time(of: last.createdAt))
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    preview
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    status
+                        .padding(.top, 2)
+                }
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+        }
+        .frame(height: 78)
+    }
+
+    private var last: ChatMessage? { chat.messages.last }
+
+    private var avatar: some View {
+        Avatar(
+            photoURL: chat.photoURL, initials: chat.isDirect ? Avatar.initials(of: chat.name) : nil,
+            colorKey: chat.personPID ?? chat.slug, size: 58
+        )
+        .overlay(alignment: .bottomTrailing) {
+            if let pid = chat.personPID, chats.onlinePIDs.contains(pid) {
+                Circle()
+                    .fill(.green)
+                    .frame(width: 13, height: 13)
+                    .padding(2.5)
+                    .background(Theme.background)
+                    .clipShape(Circle())
+            }
+        }
+    }
+
+    /// The sender has a line of its own in a channel, as in Telegram.
+    @ViewBuilder private var preview: some View {
+        if let last, let sender = sender(of: last) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(sender)
+                    .foregroundStyle(.white)
+                Text(last.summary)
+                    .foregroundStyle(Theme.preview)
+            }
+            .font(.system(size: 15))
+            .lineLimit(1)
+        } else {
+            Text(directPreview)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.preview)
+                .lineLimit(2, reservesSpace: true)
+        }
+    }
+
+    private var directPreview: String {
+        guard let last else { return "No messages yet" }
+        return chat.isDirect && isOwn(last) && !last.isAction ? "You: \(last.summary)" : last.summary
+    }
+
+    @ViewBuilder private var status: some View {
+        HStack(spacing: 6) {
+            if chat.mentionCount > 0 {
+                badge("@", color: Theme.accent)
+            }
+            if chat.unreadCount > 0 {
+                // Channels count in grey, because only their mentions alert the user.
+                badge("\(chat.unreadCount)", color: chat.isDirect && !chat.isMuted ? Theme.accent : Theme.quietBadge)
+            } else if chats.pinnedSlugs.contains(chat.slug) {
+                Symbol("pin.fill", size: 13)
+                    .foregroundStyle(Theme.muted)
+                    .rotationEffect(.degrees(45))
+            }
+        }
+    }
+
+    private func badge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, text.count > 1 ? 6 : 0)
+            .frame(minWidth: 21, minHeight: 21)
+            .background(color)
+            .clipShape(Capsule())
+    }
+
+    private func sender(of message: ChatMessage) -> String? {
+        if chat.isDirect || message.isSystem || message.isAction { return nil }
+        return isOwn(message) ? "You" : message.nick
+    }
+
+    /// A message that a member posts as an artist has the PID of the member and the name of the artist.
+    private func isOwn(_ message: ChatMessage) -> Bool {
+        message.pid == chats.account.pid && message.type != "ARTIST"
+    }
+
+    private static func time(of date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        let days = calendar.dateComponents([.day], from: date, to: .now).day ?? 0
+        if days < 6 { return date.formatted(.dateTime.weekday(.wide)) }
+        if calendar.isDate(date, equalTo: .now, toGranularity: .year) {
+            return date.formatted(.dateTime.day().month(.abbreviated))
+        }
+        return date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+}

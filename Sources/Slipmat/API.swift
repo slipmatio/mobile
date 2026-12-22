@@ -29,13 +29,29 @@ struct API: Sendable {
         return URLSession(configuration: configuration)
     }()
 
-    func get(_ path: String) async throws -> Data {
-        try await send(request(path))
+    func get(_ path: String, query: [String: String] = [:]) async throws -> Data {
+        var request = request(path)
+        if !query.isEmpty {
+            request.url!.append(queryItems: query.map { URLQueryItem(name: $0.key, value: $0.value) })
+        }
+        return try await send(request)
     }
 
     func post(_ path: String, _ body: some Encodable) async throws -> Data {
+        try await send("POST", path, body)
+    }
+
+    func put(_ path: String, _ body: some Encodable) async throws -> Data {
+        try await send("PUT", path, body)
+    }
+
+    func patch(_ path: String, _ body: some Encodable) async throws -> Data {
+        try await send("PATCH", path, body)
+    }
+
+    private func send(_ method: String, _ path: String, _ body: some Encodable) async throws -> Data {
         var request = request(path)
-        request.httpMethod = "POST"
+        request.httpMethod = method
         request.httpBody = try JSONEncoder().encode(body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return try await send(request)

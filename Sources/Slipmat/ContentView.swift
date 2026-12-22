@@ -5,10 +5,8 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            if case .signedIn(let api) = session.state {
-                NavigationStack {
-                    ChatView(room: ChatRoom(api: api))
-                }
+            if case .signedIn(let api, let account) = session.state {
+                MainView(chats: ChatSession(api: api, account: account))
             } else {
                 LoginView()
             }

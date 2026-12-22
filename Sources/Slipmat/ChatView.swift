@@ -1,9 +1,8 @@
 import SwiftUI
 
 struct ChatView: View {
-    @Environment(Session.self) private var session
-    @Environment(\.scenePhase) private var scenePhase
-    @State var room: ChatRoom
+    @Environment(ChatSession.self) private var chats
+    let chat: Chat
     @State private var draft = ""
     @State private var isSending = false
     @State private var sendError: String?
@@ -18,21 +17,12 @@ struct ChatView: View {
             }
             composer
         }
-        .navigationTitle(room.isConnected ? "#\(room.slug)" : "Connecting…")
+        .themedScreen()
+        .navigationTitle(chats.isConnected ? chat.name : "Connecting…")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            Button("Sign out") {
-                Task { await session.signOut() }
-            }
-        }
-        // The system closes sockets in the background, so reconnect at once when the app returns.
-        .task(id: scenePhase == .background) {
-            guard scenePhase != .background else { return }
-            do {
-                try await room.run()
-            } catch let error as APIError {
-                session.expire(error)
-            } catch {}
+        .toolbar(.hidden, for: .tabBar)
+        .task(id: chats.loadCount) {
+            try? await chats.loadHistory(of: chat)
         }
     }
 
@@ -40,14 +30,16 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(room.messages) { message in
+                    ForEach(chat.messages) { message in
                         MessageRow(message: message)
+                            .onAppear { chats.saw(message, in: chat) }
                     }
                 }
                 .padding()
             }
-            .onChange(of: room.messages.last?.id) { _, id in
-                if let id { proxy.scrollTo(id, anchor: .bottom) }
+            // The count, because loading the history adds messages above the last one.
+            .onChange(of: chat.messages.count, initial: true) {
+                if let id = chat.messages.last?.id { proxy.scrollTo(id, anchor: .bottom) }
             }
         }
     }
@@ -72,7 +64,7 @@ struct ChatView: View {
         isSending = true
         Task {
             do {
-                try await room.send(draft)
+                try await chats.send(draft, to: chat)
                 draft = ""
                 sendError = nil
             } catch {

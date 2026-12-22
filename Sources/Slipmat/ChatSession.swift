@@ -1,0 +1,275 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import MessagePack
+import Observation
+import SkipFuse
+
+/// All chats of the user, kept up to date over one WebSocket that reconnects when it drops.
+@MainActor @Observable final class ChatSession {
+    let account: Account
+    private(set) var isConnected = false
+    private(set) var pinnedSlugs: [String] = []
+    private(set) var onlinePIDs: Set<String> = []
+    /// Grows each time the chats load. An open chat must then load its messages again, because it can have missed some.
+    private(set) var loadCount = 0
+
+    private var chats: [Chat] = []
+    private var ignoredPIDs: Set<String> = []
+    private let api: API
+    private var lastFrameAt = Date.now
+
+    init(api: API, account: Account) {
+        self.api = api
+        self.account = account
+    }
+
+    /// Pinned chats first in the order of the user, then the others with the newest message first.
+    var sortedChats: [Chat] {
+        let pinned = pinnedSlugs.compactMap(chat)
+        let others = chats.filter { !pinnedSlugs.contains($0.slug) }
+        return pinned + others.sorted {
+            ($0.messages.last?.createdAt ?? .distantPast) > ($1.messages.last?.createdAt ?? .distantPast)
+        }
+    }
+
+    var unreadCount: Int { chats.reduce(0) { $0 + $1.unreadCount } }
+
+    func chat(_ slug: String) -> Chat? {
+        chats.first { $0.slug == slug }
+    }
+
+    /// Runs until the calling task is cancelled, or throws when the server refuses the API key.
+    func run() async throws {
+        var delay = 1
+        while !Task.isCancelled {
+            let socket = api.webSocket()
+            do {
+                try await withTaskCancellationHandler {
+                    try await listen(to: socket) { delay = 1 }
+                } onCancel: {
+                    socket.cancel(with: .goingAway, reason: nil)
+                }
+            } catch {
+                Log.error("Chat disconnected: \(error)")
+            }
+            isConnected = false
+            onlinePIDs = []
+            socket.cancel(with: .goingAway, reason: nil)
+            if (socket.response as? HTTPURLResponse)?.statusCode == 403 {
+                throw APIError(status: 401, message: nil)
+            }
+            try await Task.sleep(for: .seconds(delay))
+            delay = min(delay * 2, 30)
+        }
+    }
+
+    func send(_ text: String, to chat: Chat) async throws {
+        struct Body: Encodable {
+            let contentRaw: String
+            let asUser = true
+        }
+        _ = try await api.post("chat/channels/\(chat.slug)/messages/", Body(contentRaw: text))
+    }
+
+    func loadHistory(of chat: Chat) async throws {
+        let history: [ChatMessage] = try await API.decode(
+            api.get("chat/channels/\(chat.slug)/messages/", query: ["limit": "100"]))
+        chat.show(history: history.filter { !ignoredPIDs.contains($0.pid) })
+    }
+
+    /// Shows the change at once, and takes it back if the server refuses it.
+    func togglePin(_ chat: Chat) async throws {
+        let previous = pinnedSlugs
+        if previous.contains(chat.slug) {
+            pinnedSlugs.removeAll { $0 == chat.slug }
+        } else {
+            pinnedSlugs.insert(chat.slug, at: 0)
+        }
+        do {
+            _ = try await api.put("chat/pinned-channels/", ["channelSlugs": pinnedSlugs])
+        } catch {
+            pinnedSlugs = previous
+            throw error
+        }
+    }
+
+    /// Shows the change at once, and takes it back if the server refuses it.
+    func toggleMute(_ chat: Chat) async throws {
+        chat.isMuted.toggle()
+        do {
+            _ = try await api.patch("chat/channels/\(chat.slug)/membership/", ["notificationsMuted": chat.isMuted])
+        } catch {
+            chat.isMuted.toggle()
+            throw error
+        }
+    }
+
+    /// Call this when a message comes on screen.
+    func saw(_ message: ChatMessage, in chat: Chat) {
+        chat.seenIDs.insert(message.id)
+        guard chat.savingRead == nil else { return }
+        chat.savingRead = Task {
+            // Messages come on screen in bursts, and one request covers a burst.
+            try? await Task.sleep(for: .milliseconds(300))
+            chat.savingRead = nil
+            await saveRead(chat)
+        }
+    }
+
+    private func saveRead(_ chat: Chat) async {
+        struct Reply: Decodable {
+            let position: ReadPosition
+        }
+        guard let target = chat.readTarget, let state = chat.readState else { return }
+        do {
+            let reply: Reply = try await API.decode(api.patch(
+                "chat/channels/\(chat.slug)/membership/",
+                ["membershipId": state.membershipId, "readMessageId": target.id]))
+            try await apply(reply.position, to: chat)
+        } catch {
+            Log.error("Could not save the read position: \(error)")
+        }
+    }
+
+    private func apply(_ position: ReadPosition, to chat: Chat) async throws {
+        guard let state = chat.readState, state.membershipId == position.membershipId, state.readAt <= position.readAt
+        else { return }
+        if let last = chat.messages.last, last.createdAt > position.readAt {
+            try await refreshReadState(of: chat)
+        } else {
+            chat.apply(ReadState(membershipId: position.membershipId, readAt: position.readAt))
+        }
+    }
+
+    private func refreshReadState(of chat: Chat) async throws {
+        struct Body: Encodable {
+            let currentChannelSlug: String
+            let roomOnly = true
+            let autoJoin = false
+            let messageLimit = 1
+        }
+        struct Reply: Decodable {
+            let readStates: [String: ReadState]?
+        }
+        let reply: Reply = try await API.decode(api.post("chat/bootstrap/", Body(currentChannelSlug: chat.slug)))
+        chat.apply(reply.readStates?[chat.slug])
+    }
+
+    private func listen(to socket: URLSessionWebSocketTask, onConnect: () -> Void) async throws {
+        socket.resume()
+        // The server sends the first frame when the socket is subscribed. Loading after it leaves no gap.
+        let first = try await socket.receive()
+        try await load()
+        try await handle(first)
+        isConnected = true
+        onConnect()
+
+        lastFrameAt = .now
+        let heartbeat = Task { await sendHeartbeats(over: socket) }
+        defer { heartbeat.cancel() }
+        while true {
+            let frame = try await socket.receive()
+            lastFrameAt = .now
+            try await handle(frame)
+        }
+    }
+
+    /// Closes the socket when the server goes silent, which makes `listen` throw.
+    private func sendHeartbeats(over socket: URLSessionWebSocketTask) async {
+        while !Task.isCancelled, lastFrameAt.timeIntervalSinceNow > -55 {
+            try? await socket.send(.string(#"{"event":"heartbeat"}"#))
+            try? await Task.sleep(for: .seconds(25))
+        }
+        socket.cancel(with: .goingAway, reason: nil)
+    }
+
+    private func load() async throws {
+        struct Reply: Decodable {
+            let channels: [ChatSummary]?
+            let readStates: [String: ReadState]?
+            let pinnedChannelSlugs: [String]?
+            let ignoredPids: [String]?
+        }
+        let reply: Reply = try await API.decode(api.post("chat/bootstrap/", [String: String]()))
+        ignoredPIDs = Set(reply.ignoredPids ?? [])
+        chats = (reply.channels ?? []).filter { $0.isHidden != true && $0.flavor != "event" }.map { summary in
+            // An open chat view holds its chat, so keep the object.
+            let chat = chat(summary.slug) ?? Chat(summary)
+            chat.update(summary, readState: reply.readStates?[summary.slug])
+            chat.removeMessages(from: ignoredPIDs)
+            return chat
+        }
+        pinnedSlugs = reply.pinnedChannelSlugs ?? []
+        loadCount += 1
+    }
+
+    private func handle(_ frame: URLSessionWebSocketTask.Message) async throws {
+        guard case .data(let bytes) = frame,
+              case let value = try MessagePack.unpack(bytes).value,
+              let event = value["event"]?.stringValue
+        else { return }
+        let chat = value["channelSlug"]?.stringValue.flatMap(chat)
+        switch event {
+        case "chat.message":
+            if let chat { try await receive(API.decode(value.json), in: chat) }
+        case "chat.read_update":
+            struct Update: Decodable {
+                let position: ReadPosition
+            }
+            let update: Update = try API.decode(value.json)
+            if let chat { try await apply(update.position, to: chat) }
+        case "chat.mute_update":
+            chat?.isMuted = value["notificationsMuted"]?.boolValue ?? false
+        case "chat.pinned_channels_update":
+            pinnedSlugs = value["channelSlugs"]?.strings ?? []
+        case "presence.list":
+            onlinePIDs = Set(value["pids"]?.strings ?? [])
+        case "chat.channel_added", "chat.channel_removed", "chat.refresh":
+            try await load()
+        default:
+            break
+        }
+    }
+
+    private func receive(_ message: ChatMessage, in chat: Chat) async throws {
+        guard !ignoredPIDs.contains(message.pid) else { return }
+        let known = chat.messages.first { $0.id == message.id }
+        // The chat list counts older messages when it loads.
+        let isNew = chat.messages.last.map { $0 < message } ?? true
+        chat.merge([message])
+        if message.isHidden == true {
+            // The hidden message can be the last one in the list, or an unread one.
+            if known != nil { try await load() }
+        } else if let known {
+            // Slipmat adds the mentions some seconds after the message.
+            if known.mentions(account.pid) != message.mentions(account.pid) { try await refreshReadState(of: chat) }
+        } else if isNew, !message.isSystem, message.pid != account.pid {
+            chat.countUnread(message)
+        }
+    }
+}
+
+private extension MessagePackValue {
+    var json: Data {
+        get throws { try JSONSerialization.data(withJSONObject: jsonObject) }
+    }
+
+    var strings: [String]? { arrayValue?.compactMap(\.stringValue) }
+
+    private var jsonObject: Any {
+        switch self {
+        case .bool(let value): value
+        case .int(let value): value
+        case .uint(let value): value
+        case .float(let value): value
+        case .double(let value): value
+        case .string(let value): value
+        case .array(let values): values.map(\.jsonObject)
+        case .map(let values):
+            Dictionary(uniqueKeysWithValues: values.map { ($0.stringValue ?? "", $1.jsonObject) })
+        case .nil, .binary, .extended: NSNull()
+        }
+    }
+}
