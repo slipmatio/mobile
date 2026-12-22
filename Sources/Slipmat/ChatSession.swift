@@ -112,6 +112,11 @@ import SwiftUI
         await learnProfiles(of: page.messages)
     }
 
+    /// Slipmat then removes the chat over the socket.
+    func leave(_ chat: Chat) async throws {
+        _ = try await api.post("chat/channels/\(chat.slug)/leave/", [String: String]())
+    }
+
     func loadOlder(in chat: Chat) async throws {
         guard let cursor = chat.olderCursor else { return }
         let page = try await history(of: chat, before: cursor)
@@ -129,11 +134,14 @@ import SwiftUI
 
     /// The members of a chat come with their profiles, but people who have left it do not.
     private func learnProfiles(of messages: [ChatMessage]) async {
-        let unknown = Set(messages.filter { !$0.isSystem }.map(\.pid)).filter { profiles[$0] == nil }
-        guard !unknown.isEmpty else { return }
+        await loadProfiles(Set(messages.filter { !$0.isSystem }.map(\.pid)).filter { profiles[$0] == nil })
+    }
+
+    private func loadProfiles(_ pids: Set<String>) async {
+        guard !pids.isEmpty else { return }
         do {
             let found: [Profile] = try await API.decode(
-                api.get("chat/profiles/", query: ["pids": unknown.joined(separator: ",")]))
+                api.get("chat/profiles/", query: ["pids": pids.joined(separator: ",")]))
             for profile in found { profiles[profile.pid] = profile }
         } catch {
             Log.error("Could not load the profiles: \(error)")
@@ -214,16 +222,13 @@ import SwiftUI
         }
     }
 
-    /// Loads the read state, the members and their profiles.
-    private func loadRoom(of chat: Chat) async throws {
+    /// Loads the read state, the room and the profiles of its members.
+    func loadRoom(of chat: Chat) async throws {
         struct Body: Encodable {
             let currentChannelSlug: String
             let roomOnly = true
             let autoJoin = false
             let messageLimit = 1
-        }
-        struct Room: Decodable {
-            let members: [String]?
         }
         struct Reply: Decodable {
             let readStates: [String: ReadState]?
@@ -232,7 +237,7 @@ import SwiftUI
         }
         let reply: Reply = try await API.decode(api.post("chat/bootstrap/", Body(currentChannelSlug: chat.slug)))
         chat.apply(reply.readStates?[chat.slug])
-        chat.memberPIDs = Set(reply.currentChannel?.members ?? [])
+        chat.room = reply.currentChannel
         profiles.merge(reply.profilesByPid ?? [:]) { $1 }
     }
 
@@ -308,7 +313,20 @@ import SwiftUI
         case "chat.pinned_channels_update":
             pinnedSlugs = value["channelSlugs"]?.strings ?? []
         case "presence.list":
-            onlinePIDs = Set(value["pids"]?.strings ?? [])
+            let online = Set(value["pids"]?.strings ?? [])
+            // The list does not tell when the people who left it were last seen.
+            let left = onlinePIDs.subtracting(online).filter { profiles[$0] != nil }
+            onlinePIDs = online
+            await loadProfiles(left)
+        case "chat.user_join", "chat.user_part", "chat.channel_update", "chat.privilege_change", "chat.user_banned",
+             "chat.user_unbanned":
+            guard let chat, chat.room != nil else { return }
+            do {
+                try await loadRoom(of: chat)
+            } catch {
+                // Slipmat refuses this when it is the user who left.
+                Log.error("Could not load the members: \(error)")
+            }
         case "chat.channel_added", "chat.channel_removed", "chat.refresh":
             try await load()
         default:
@@ -332,6 +350,34 @@ import SwiftUI
             chat.countUnread(message)
         }
         if chat.hasHistory { await learnProfiles(of: [message]) }
+    }
+}
+
+/// Presence in words.
+extension ChatSession {
+    func isOnline(_ pid: String) -> Bool {
+        isConnected && onlinePIDs.contains(pid)
+    }
+
+    func status(of pid: String) -> String {
+        if isOnline(pid) { return "online" }
+        guard let date = profiles[pid]?.lastSeen.flatMap({ API.date($0) }) else { return "last seen recently" }
+        let calendar = Calendar.current
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if calendar.isDateInToday(date) { return "last seen today at \(time)" }
+        if calendar.isDateInYesterday(date) { return "last seen yesterday at \(time)" }
+        if calendar.isDate(date, equalTo: .now, toGranularity: .year) {
+            return "last seen \(date.formatted(.dateTime.day().month(.abbreviated)))"
+        }
+        return "last seen \(date.formatted(.dateTime.day().month(.abbreviated).year()))"
+    }
+
+    func status(of chat: Chat) -> String? {
+        guard isConnected else { return "connecting…" }
+        if let pid = chat.personPID { return status(of: pid) }
+        guard let members = chat.room?.members else { return nil }
+        let online = members.filter { onlinePIDs.contains($0) }.count
+        return "\(members.count) \(members.count == 1 ? "member" : "members")" + (online > 0 ? ", \(online) online" : "")
     }
 }
 

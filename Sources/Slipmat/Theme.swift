@@ -6,6 +6,7 @@ enum Theme {
     static let muted = Color(hex: 0x99A8BB)
     static let preview = Color(hex: 0xADBACA)
     static let accent = Color(hex: 0x388BFF)
+    static let danger = Color(hex: 0xFF453A)
     static let quietBadge = Color(hex: 0x4A5668)
     static let link = Color(hex: 0x7AB8FF)
     static let panel = Color(hex: 0x1B222C)

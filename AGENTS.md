@@ -10,7 +10,7 @@ Pre-alpha.
 - [ ] Chat
   - [x] Channel list
   - [x] Message history, live messages, sending
-  - [ ] Channel info
+  - [x] Channel info
   - [ ] User profiles
   - [ ] @-complete
   - [ ] Uploads

@@ -1,11 +1,23 @@
 import SwiftUI
 
 struct ChatListView: View {
+    /// Holds the chat itself, so that the screen of a chat that the user leaves keeps its content while it slides away.
+    private struct Screen: Hashable, Identifiable {
+        let chat: Chat
+        var isInfo = false
+
+        var id: String { isInfo ? "\(chat.id)/info" : chat.id }
+
+        static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
+    }
+
     @Environment(Session.self) private var session
     @Environment(ChatSession.self) private var chats
     @State private var search = ""
     @State private var problem: String?
-    @State private var path: [String] = []
+    @State private var path: [Screen] = []
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -13,10 +25,16 @@ struct ChatListView: View {
                 .themedScreen()
                 .navigationTitle(chats.isConnected ? "Chats" : "Connecting…")
                 .toolbar { accountItem }
-                .navigationDestination(for: String.self) { slug in
-                    if let chat = chats.chat(slug) { ChatView(chat: chat) }
+                .navigationDestination(for: Screen.self) { screen in
+                    if screen.isInfo {
+                        ChannelInfoView(chat: screen.chat)
+                    } else {
+                        ChatView(chat: screen.chat) { path.append(Screen(chat: screen.chat, isInfo: true)) }
+                    }
                 }
         }
+        // The user can leave the open chat, here or on another device.
+        .onChange(of: chats.loadCount) { path.removeAll { chats.chat($0.chat.slug) == nil } }
         .alert("Could not save the change", isPresented: hasProblem) {
             Button("OK") {}
         } message: {
@@ -77,14 +95,14 @@ struct ChatListView: View {
         #if os(Android)
         // Skip draws a chevron in a navigation link, and cannot tint a separator.
         Button {
-            path.append(chat.slug)
+            path.append(Screen(chat: chat))
         } label: {
             ChatRow(chat: chat)
         }
         #else
         // Without `AnyView`, the list draws the move of a dropped row twice.
         AnyView(
-            NavigationLink(value: chat.slug) {
+            NavigationLink(value: Screen(chat: chat)) {
                 ChatRow(chat: chat)
             }
             .navigationLinkIndicatorVisibility(.hidden)
@@ -185,20 +203,17 @@ struct ChatRow: View {
     private var last: ChatMessage? { chat.messages.last }
 
     private var avatar: some View {
-        Avatar(
-            photoURL: chat.photoURL, initials: chat.isDirect ? Avatar.initials(of: chat.name) : nil,
-            colorKey: chat.personPID ?? chat.slug, size: 58
-        )
-        .overlay(alignment: .bottomTrailing) {
-            if let pid = chat.personPID, chats.onlinePIDs.contains(pid) {
-                Circle()
-                    .fill(.green)
-                    .frame(width: 13, height: 13)
-                    .padding(2.5)
-                    .background(Theme.background)
-                    .clipShape(Circle())
+        ChatAvatar(chat: chat, size: 58)
+            .overlay(alignment: .bottomTrailing) {
+                if let pid = chat.personPID, chats.onlinePIDs.contains(pid) {
+                    Circle()
+                        .fill(.green)
+                        .frame(width: 13, height: 13)
+                        .padding(2.5)
+                        .background(Theme.background)
+                        .clipShape(Circle())
+                }
             }
-        }
     }
 
     /// The sender has a line of its own in a channel, as in Telegram.

@@ -3,6 +3,7 @@ import SwiftUI
 struct ChatView: View {
     @Environment(ChatSession.self) private var chats
     let chat: Chat
+    let openInfo: () -> Void
     @State private var problem: String?
     @State private var photo: PhotoItem?
 
@@ -12,7 +13,7 @@ struct ChatView: View {
             .navigationTitle(Self.barTitle(chat))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) { ChatTitle(chat: chat) }
+                ToolbarItem(placement: .principal) { infoButton { ChatTitle(chat: chat) } }
                 avatarItem
             }
             .toolbar(.hidden, for: .tabBar)
@@ -80,9 +81,17 @@ struct ChatView: View {
     }
 
     private var avatar: some View {
-        Avatar(
-            photoURL: chat.photoURL, initials: chat.isDirect ? Avatar.initials(of: chat.name) : nil,
-            colorKey: chat.personPID ?? chat.slug, size: 38)
+        infoButton { ChatAvatar(chat: chat, size: 38) }
+            .accessibilityLabel("Channel info")
+    }
+
+    @ViewBuilder private func infoButton(@ViewBuilder label: () -> some View) -> some View {
+        if chat.isDirect {
+            label()
+        } else {
+            Button { openInfo() } label: { label() }
+                .buttonStyle(.plain)
+        }
     }
 
     private func load() async {
@@ -95,7 +104,7 @@ struct ChatView: View {
     }
 }
 
-private struct PhotoItem: Identifiable {
+struct PhotoItem: Identifiable {
     let url: URL
     var id: URL { url }
 }
@@ -110,10 +119,10 @@ struct ChatTitle: View {
             Text(chat.name)
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.white)
-            if let status {
+            if let status = chats.status(of: chat) {
                 Text(status)
                     .font(.system(size: 12))
-                    .foregroundStyle(isOnline ? Theme.link : Color(hex: 0xC3CEDD))
+                    .foregroundStyle(chat.personPID.map(chats.isOnline) == true ? Theme.link : Color(hex: 0xC3CEDD))
             }
         }
         .lineLimit(1)
@@ -126,30 +135,6 @@ struct ChatTitle: View {
         #else
         .center
         #endif
-    }
-
-    private var isOnline: Bool {
-        chats.isConnected && chat.personPID.map { chats.onlinePIDs.contains($0) } == true
-    }
-
-    private var status: String? {
-        guard chats.isConnected else { return "connecting…" }
-        if let pid = chat.personPID {
-            return isOnline ? "online" : Self.lastSeen(chats.profiles[pid]?.lastSeen)
-        }
-        guard !chat.memberPIDs.isEmpty else { return nil }
-        let count = chat.memberPIDs.count
-        let online = chat.memberPIDs.intersection(chats.onlinePIDs).count
-        return "\(count) \(count == 1 ? "member" : "members")" + (online > 0 ? ", \(online) online" : "")
-    }
-
-    private static func lastSeen(_ timestamp: String?) -> String {
-        guard let date = timestamp.flatMap({ API.date($0) }) else { return "last seen recently" }
-        let calendar = Calendar.current
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDateInToday(date) { return "last seen today at \(time)" }
-        if calendar.isDateInYesterday(date) { return "last seen yesterday at \(time)" }
-        return "last seen \(date.formatted(.dateTime.day().month(.abbreviated)))"
     }
 }
 

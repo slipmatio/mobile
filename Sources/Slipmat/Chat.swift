@@ -32,6 +32,15 @@ struct Profile: Decodable {
     let lastSeen: String?
 }
 
+/// What a channel is about, and who is in it.
+struct Room: Decodable {
+    let topic: String?
+    let createdAt: Date?
+    let members: [String]?
+    /// The members who run the channel.
+    let ops: [String]?
+}
+
 struct ReadPosition: Decodable {
     let membershipId: String
     let readAt: Date
@@ -60,8 +69,8 @@ struct ReadState: Decodable {
     /// The oldest message of the loaded history, or `nil` when the history is complete. The view can lack this message,
     /// because the app hides some.
     private(set) var olderCursor: String?
-    /// Empty until the user opens the chat.
-    var memberPIDs: Set<String> = []
+    /// `nil` until the user opens the chat.
+    var room: Room?
     /// The text that the user has written but not sent.
     var draft = ""
 

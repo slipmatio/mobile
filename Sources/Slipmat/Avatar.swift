@@ -22,8 +22,8 @@ struct Avatar: View {
                     .foregroundStyle(.white)
             }
             if let photoURL {
-                // Sharp at 64 points on a 3x screen.
-                RemotePhoto(url: photoURL, maxPixels: 192)
+                // Two sizes only, so that the cache has few copies. The small one is sharp at 64 points on a 3x screen.
+                RemotePhoto(url: photoURL, maxPixels: size > 64 ? 384 : 192)
                     .id(photoURL)
             }
         }
@@ -36,5 +36,16 @@ struct Avatar: View {
         let words = name.split(separator: " ")
         let letters = [words.first?.first, words.count > 1 ? words.last?.first : nil]
         return String(letters.compactMap { $0 }).uppercased()
+    }
+}
+
+struct ChatAvatar: View {
+    let chat: Chat
+    let size: CGFloat
+
+    var body: some View {
+        Avatar(
+            photoURL: chat.photoURL, initials: chat.isDirect ? Avatar.initials(of: chat.name) : nil,
+            colorKey: chat.personPID ?? chat.slug, size: size)
     }
 }
