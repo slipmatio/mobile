@@ -21,8 +21,8 @@ Pre-alpha.
 - [ ] Events
   - [x] Upcoming / live event list
   - [ ] Song requests
-    - [ ] Browse / search songs
-    - [ ] Request a song
+    - [x] Browse / search songs
+    - [x] Request a song
     - [ ] Send a shoutout
   - [ ] Live event page
 - [ ] Homepage feed

@@ -29,6 +29,7 @@ struct MainView: View {
         .tint(Theme.accent)
         .environment(chats)
         .environment(chats.events)
+        .environment(chats.requests)
         .environment(\.windowWidth, width)
         // Android cuts a long text without an ellipsis if this is not set.
         .truncationMode(.tail)

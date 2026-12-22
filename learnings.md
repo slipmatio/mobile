@@ -221,7 +221,7 @@ bar again, and its text field loses the focus. Put the `if` in a stack.
 ## iOS: the keyboard covers the text field after the user goes back
 
 The keyboard was open when the next screen came. It opens again with the old screen, which does not
-move. Send `resignFirstResponder` before you push.
+move. Call `Keyboard.close()` before you push.
 
 ## `axe`: "The input was refused"
 
@@ -305,9 +305,9 @@ the field again. Put the `if` in a stack of its own, which is always there.
 
 ## Android: SwiftUI layouts and modifiers that Skip does not have
 
-`AnyLayout`, `accessibilityHint`, `phaseAnimator`, `contentTransition` and a `Picker` in a `Menu` do
-not compile or do not work. Use `if` with two stacks in place of `AnyLayout`, and buttons in the
-`Menu`. A change of the colors of a gradient does not animate: put two gradients on each other and
+`AnyLayout`, `accessibilityHint`, `phaseAnimator`, `contentTransition`, `monospacedDigit`, a range in
+`lineLimit` and a `Picker` in a `Menu` do not compile or do not work. Use `if` with two stacks in
+place of `AnyLayout`, and buttons in the `Menu`. A change of the colors of a gradient does not animate: put two gradients on each other and
 change their opacity.
 
 ## Android: a view has a second copy of itself behind it
@@ -323,3 +323,21 @@ A `View` struct cannot be `private`. A private property or function that returns
 
 A view that moves while a `repeatForever` animation starts inside it repeats that move too. Add
 `geometryGroup()` to the animated view.
+
+## iOS: crash "No Observable object of type ... found" when a sheet opens
+
+A sheet gets only the environment that is set outside `.sheet`. Put `.environment` after `.sheet`.
+
+## iOS: a list with thousands of rows opens slowly
+
+If the content of a `ForEach` is a `switch` or an `if`, `List` makes all rows to count them. Put the
+content in a stack, so that each element is one view.
+
+## `Date.formatted(.iso8601.time(...))` leaves out the date
+
+Each call on `.iso8601` selects a field, and the text has only the selected ones. For a full
+timestamp with fractions, use `Date.ISO8601FormatStyle(includingFractionalSeconds: true)`.
+
+## `axe tap` does not change a `Toggle`
+
+The touch is too short. Use `axe touch --down --up --delay 0.15`.

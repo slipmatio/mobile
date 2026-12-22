@@ -194,7 +194,7 @@ extension Store {
     func clear() {
         write { db in
             for table in ["account", "memberships", "pins", "chats"] { try db.exec(sql: "DELETE FROM \(table)") }
-            try? FileManager.default.removeItem(at: PhotoFiles.folder)
+            for folder in [PhotoFiles.folder, CatalogStore.folder] { try? FileManager.default.removeItem(at: folder) }
         }
     }
 }

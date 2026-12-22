@@ -11,6 +11,7 @@ import SwiftUI
 @MainActor @Observable final class ChatSession {
     private(set) var account: Account
     let events: EventStore
+    let requests: RequestStore
     private(set) var isConnected = false
     private(set) var pinnedSlugs: [String] = [] { didSet { store.save(pins: pinnedSlugs) } }
     private(set) var onlinePIDs: Set<String> = []
@@ -38,7 +39,12 @@ import SwiftUI
         self.api = api
         self.account = account
         events = EventStore(api: api)
+        requests = RequestStore(api: api, pid: account.pid)
         self.store = store
+        requests.send = { [weak self] frame in
+            guard let socket = self?.socket else { return }
+            Task { try? await socket.send(.string(frame)) }
+        }
     }
 
     /// Pinned chats first in the order of the user, then the others with the newest message first.
@@ -337,6 +343,7 @@ import SwiftUI
         try await handle(first)
         isConnected = true
         self.socket = socket
+        requests.reconnected()
         onConnect()
 
         lastFrameAt = .now
@@ -436,6 +443,8 @@ import SwiftUI
             }
             let update: Update = try API.decode(value.json)
             events.receive(update.payload)
+        case let event where event.hasPrefix("songrequest."):
+            try requests.receive(event, value.json)
         case "chat.command_response":
             let answer: CommandAnswer = try API.decode(value.json)
             guard asked[answer.command]?.isEmpty == false else { return }

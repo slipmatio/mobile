@@ -3,10 +3,13 @@ import SwiftUI
 struct ChatView: View {
     @Environment(ChatSession.self) private var chats
     @Environment(EventStore.self) private var events
+    @Environment(RequestStore.self) private var requests
     let chat: Chat
     let open: (ChatScreen) -> Void
     @State private var problem: String?
     @State private var photo: PhotoItem?
+    /// Here and not in the event header, because the event can end while the user is in the requests.
+    @State private var requestRoom: RequestRoom?
     /// The place in the draft where the user types. See `ComposerField`.
     @State private var caret: Int?
     @State private var barHeight: CGFloat = 0
@@ -36,7 +39,11 @@ struct ChatView: View {
             }
             .toolbar(.hidden, for: .tabBar)
             .fullScreenCover(item: $photo) { PhotoViewer(url: $0.url) }
+            .fullScreenCover(item: $requestRoom) { RequestsView(room: $0) }
             .task(id: chats.loadCount) { await load() }
+            .task(id: RequestSource(event: event, loadCount: chats.loadCount)) {
+                if let event { await requests.follow(event) }
+            }
     }
 
     private static func barTitle(_ chat: Chat) -> String {
@@ -75,7 +82,7 @@ struct ChatView: View {
     private var eventHeader: some View {
         ZStack(alignment: .top) {
             if let event, barHeight > 0 {
-                EventHeader(event: event, barHeight: barHeight)
+                EventHeader(event: event, barHeight: barHeight) { requestRoom = $0 }
                     .transition(.opacity.combined(with: .offset(y: -24)))
                     .id("event")
             }
@@ -164,6 +171,21 @@ struct ChatView: View {
         } catch {
             problem = error.localizedDescription
         }
+    }
+}
+
+/// What can open or close the song requests of a chat. The rest comes over the socket.
+private struct RequestSource: Equatable {
+    let eventID: String?
+    let status: String?
+    let hasAnswered: Bool
+    let loadCount: Int
+
+    init(event: Event?, loadCount: Int) {
+        eventID = event?.id
+        status = event?.status
+        hasAnswered = event?.interest?.myStatus != nil
+        self.loadCount = loadCount
     }
 }
 

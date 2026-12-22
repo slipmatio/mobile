@@ -17,6 +17,7 @@ struct Event: Decodable, Identifiable, Equatable {
 
     let id: String
     let title: String
+    let slug: String
     let status: String
     let visibility: String
     let isAdhoc: Bool?

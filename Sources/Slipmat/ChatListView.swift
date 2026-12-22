@@ -77,10 +77,8 @@ struct ChatListView: View {
 
     /// Goes back to a screen that the user came from, so that people and chats that lead to each other do not pile up.
     private func open(_ screen: ChatScreen) {
-        #if os(iOS)
         // Without this, the keyboard comes back with the chat later and covers the composer.
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        #endif
+        Keyboard.close()
         if let index = path.firstIndex(of: screen) {
             path.removeSubrange((index + 1)...)
         } else {
@@ -126,7 +124,7 @@ struct ChatListView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .animation(.default, value: found.map(\.slug))
-        .searchable(text: $search, placement: searchPlacement, prompt: "Search")
+        .searchable(text: $search, placement: .alwaysVisible, prompt: "Search")
         .overlay {
             if chats.loadCount == 0 {
                 ProgressView()
@@ -183,14 +181,6 @@ struct ChatListView: View {
             Avatar(chats.account, size: 36)
         }
         .accessibilityLabel("Account")
-    }
-
-    private var searchPlacement: SearchFieldPlacement {
-        #if os(iOS)
-        .navigationBarDrawer(displayMode: .always)
-        #else
-        .automatic
-        #endif
     }
 
     private var hasProblem: Binding<Bool> {
@@ -329,5 +319,15 @@ struct ChatRow: View {
             return date.formatted(.dateTime.day().month(.abbreviated))
         }
         return date.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+}
+
+extension SearchFieldPlacement {
+    static var alwaysVisible: SearchFieldPlacement {
+        #if os(iOS)
+        .navigationBarDrawer(displayMode: .always)
+        #else
+        .automatic
+        #endif
     }
 }

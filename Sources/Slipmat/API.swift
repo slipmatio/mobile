@@ -30,10 +30,13 @@ struct API: Sendable {
     }()
 
     func get(_ path: String, query: [String: String] = [:]) async throws -> Data {
+        try await get(path, items: query.map { URLQueryItem(name: $0.key, value: $0.value) })
+    }
+
+    /// For a query that has a name more than once.
+    func get(_ path: String, items: [URLQueryItem]) async throws -> Data {
         var request = request(path)
-        if !query.isEmpty {
-            request.url!.append(queryItems: query.map { URLQueryItem(name: $0.key, value: $0.value) })
-        }
+        if !items.isEmpty { request.url!.append(queryItems: items) }
         return try await send(request)
     }
 

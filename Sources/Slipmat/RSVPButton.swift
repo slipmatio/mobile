@@ -7,6 +7,7 @@ struct RSVPButton: View {
     let font: Font
     /// Fills the width.
     var isWide = false
+    var minWidth: CGFloat?
     /// For a list, where many bright buttons would hide the events.
     var isQuiet = false
     var minHeight: CGFloat = 36
@@ -28,7 +29,7 @@ struct RSVPButton: View {
             }
             .foregroundStyle(answer?.color ?? .white)
             .eventButton(
-                isWide: isWide,
+                isWide: isWide, minWidth: minWidth,
                 color: answer.map { $0.color.opacity(0.2) } ?? (isQuiet ? Color.white.opacity(0.1) : Theme.accent),
                 minHeight: minHeight)
         }

@@ -9,12 +9,18 @@ struct RemotePhoto: View {
     let url: URL
     let maxPixels: Int
     var contentMode = ContentMode.fill
+    var onFailure: () -> Void = {}
 
     var body: some View {
-        AsyncImage(url: url) { image in
-            image.resizable().aspectRatio(contentMode: contentMode)
-        } placeholder: {
-            Color.clear
+        AsyncImage(url: url) { phase in
+            switch phase {
+            case .success(let image):
+                image.resizable().aspectRatio(contentMode: contentMode)
+            case .failure:
+                Color.clear.onAppear(perform: onFailure)
+            default:
+                Color.clear
+            }
         }
     }
 }
@@ -26,8 +32,14 @@ struct RemotePhoto: View {
     let url: URL
     let maxPixels: Int
     var contentMode = ContentMode.fill
+    var onFailure: () -> Void = {}
     @State private var loaded: CGImage?
-    private static let cache = NSCache<NSString, CGImage>()
+    private static let cache = {
+        let cache = NSCache<NSString, CGImage>()
+        // In bytes. The covers of a large collection would fill the memory.
+        cache.totalCostLimit = 200_000_000
+        return cache
+    }()
 
     var body: some View {
         ZStack {
@@ -40,7 +52,9 @@ struct RemotePhoto: View {
         .task {
             guard Self.cache.object(forKey: Self.key(url, maxPixels)) == nil else { return }
             await Self.prepare(url, maxPixels: maxPixels)
+            guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.15)) { loaded = Self.cache.object(forKey: Self.key(url, maxPixels)) }
+            if loaded == nil { onFailure() }
         }
     }
 
@@ -48,7 +62,7 @@ struct RemotePhoto: View {
     static func prepare(_ url: URL, maxPixels: Int) async {
         guard cache.object(forKey: key(url, maxPixels)) == nil, let image = await load(url, maxPixels: maxPixels)
         else { return }
-        cache.setObject(image, forKey: key(url, maxPixels))
+        cache.setObject(image, forKey: key(url, maxPixels), cost: image.bytesPerRow * image.height)
     }
 
     private static func key(_ url: URL, _ maxPixels: Int) -> NSString { "\(maxPixels) \(url)" as NSString }

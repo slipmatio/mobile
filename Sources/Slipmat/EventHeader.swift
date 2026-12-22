@@ -4,12 +4,14 @@ import SwiftUI
 /// the title bar, and one picture lies behind both.
 struct EventHeader: View {
     @Environment(EventStore.self) private var events
+    @Environment(RequestStore.self) private var requests
     @Environment(\.openURL) private var openURL
     @ScaledMetric private var textScale: CGFloat = 1
     let event: Event
     /// The height of the status bar and the title bar. The header fills them itself, because Android cuts off the parts
     /// of a view that are outside its frame while the view fades.
     let barHeight: CGFloat
+    let openRequests: (RequestRoom) -> Void
 
     var body: some View {
         Group {
@@ -17,14 +19,19 @@ struct EventHeader: View {
                 VStack(spacing: 12) {
                     summary
                     action
+                    requestsButton
                 }
             } else {
                 HStack(spacing: 10) {
                     summary
-                    action
+                    VStack(spacing: 8) {
+                        action
+                        requestsButton
+                    }
                 }
             }
         }
+        .animation(.snappy(duration: 0.3), value: hasRequests)
         .padding(.horizontal, 16)
         .padding(.top, barHeight + 6)
         .padding(.bottom, 14)
@@ -75,10 +82,31 @@ struct EventHeader: View {
                     .transition(.opacity)
                     .id("join")
             } else {
-                RSVPButton(event: event, font: font(15, .semibold), isWide: isLarge)
+                RSVPButton(event: event, font: font(15, .semibold), isWide: isLarge, minWidth: buttonWidth)
                     .transition(.opacity)
                     .id("rsvp")
             }
+        }
+    }
+
+    private var requestsButton: some View {
+        // An empty stack would still have its space.
+        ForEach(requests.openRoom(of: event).map { [$0] } ?? []) { room in
+            Button {
+                openRequests(room)
+            } label: {
+                HStack(spacing: 6) {
+                    Symbol("music.note", size: 13 * min(textScale, Font.maxEventTextScale))
+                    Text("Requests")
+                        .font(font(15, .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.white)
+                .eventButton(isWide: isLarge, minWidth: buttonWidth, color: .white.opacity(0.18))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Request songs")
+            .transition(.opacity)
         }
     }
 
@@ -119,10 +147,14 @@ struct EventHeader: View {
                 .font(font(15, .semibold))
                 .foregroundStyle(Color(hex: 0x6B0A22))
                 .lineLimit(1)
-                .eventButton(isWide: isLarge, color: .white)
+                .eventButton(isWide: isLarge, minWidth: buttonWidth, color: .white)
         }
         .buttonStyle(.plain)
     }
+
+    private var hasRequests: Bool { requests.openRoom(of: event) != nil }
+    /// The same for both buttons when they are above each other.
+    private var buttonWidth: CGFloat? { hasRequests && !isLarge ? 114 * max(textScale, 1) : nil }
 
     /// The title needs the whole width.
     private var isLarge: Bool { textScale > 1.3 }
@@ -263,9 +295,9 @@ struct LiveBars: View {
 
 extension View {
     /// The shape of the button beside an event.
-    func eventButton(isWide: Bool, color: Color, minHeight: CGFloat = 36) -> some View {
-        padding(.horizontal, isWide ? 8 : 14)
-            .frame(maxWidth: isWide ? .infinity : nil, minHeight: minHeight)
+    func eventButton(isWide: Bool, minWidth: CGFloat? = nil, color: Color, minHeight: CGFloat = 36) -> some View {
+        padding(.horizontal, isWide || minWidth != nil ? 8 : 14)
+            .frame(minWidth: minWidth, maxWidth: isWide ? .infinity : nil, minHeight: minHeight)
             .background(color)
             .clipShape(Capsule())
             #if !os(Android)
