@@ -68,10 +68,11 @@ struct API: Sendable {
     static func decode<Response: Decodable>(_ data: Data) throws -> Response {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
-            let timestamp = try decoder.singleValueContainer().decode(String.self)
-            // Python leaves out the fraction when it is zero.
-            return try (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp))
-                ?? Date.ISO8601FormatStyle().parse(timestamp)
+            let container = try decoder.singleValueContainer()
+            guard let date = date(try container.decode(String.self)) else {
+                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Not an ISO 8601 time")
+            }
+            return date
         }
         do {
             return try decoder.decode(Response.self, from: data)
@@ -79,6 +80,12 @@ struct API: Sendable {
             Log.error("Could not decode \(Response.self): \(error)")
             throw Failure(errorDescription: "Could not read the response from Slipmat.")
         }
+    }
+
+    static func date(_ timestamp: String) -> Date? {
+        // Python leaves out the fraction when it is zero.
+        (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp))
+            ?? (try? Date.ISO8601FormatStyle().parse(timestamp))
     }
 
     private func request(_ path: String) -> URLRequest {

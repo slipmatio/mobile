@@ -7,19 +7,38 @@ enum Theme {
     static let preview = Color(hex: 0xADBACA)
     static let accent = Color(hex: 0x388BFF)
     static let quietBadge = Color(hex: 0x4A5668)
+    static let link = Color(hex: 0x7AB8FF)
+    static let panel = Color(hex: 0x1B222C)
+    static let bubble = Color(hex: 0x202A36)
+    static let ownBubble = Color(hex: 0x2067CC)
+    /// Small text on `ownBubble`.
+    static let ownMuted = Color(hex: 0xC9E2FF)
+    static let photoPlaceholder = Color(hex: 0x2A3542)
+
+    /// The color of the name of a person: `avatarColor`, lighter so that it is easy to read on `bubble`.
+    static func nameColor(_ key: String) -> Color {
+        Color(hex: avatarHex(key), whitened: 0.26)
+    }
+
+    static func avatarColor(_ key: String) -> Color {
+        Color(hex: avatarHex(key))
+    }
 
     /// The same key has the same color in every Slipmat app: the 32-bit FNV-1a hash of the key picks it.
-    static func avatarColor(_ key: String) -> Color {
+    private static func avatarHex(_ key: String) -> Int {
         let colors = [0x9362F5, 0x40BCA8, 0xF57790, 0xE6984D, 0xA488F6, 0x398FEF, 0xE87B45]
         let hash = key.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
-        return Color(hex: colors[Int(hash % UInt32(colors.count))])
+        return colors[Int(hash % UInt32(colors.count))]
     }
 }
 
 extension Color {
-    init(hex: Int) {
-        self.init(
-            red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    init(hex: Int, whitened: Double = 0) {
+        let parts = [hex >> 16, hex >> 8, hex].map { part in
+            let value = Double(part & 0xFF) / 255
+            return value + (1 - value) * whitened
+        }
+        self.init(red: parts[0], green: parts[1], blue: parts[2])
     }
 }
 

@@ -13,6 +13,7 @@ import SwiftUI
     private(set) var isConnected = false
     private(set) var pinnedSlugs: [String] = []
     private(set) var onlinePIDs: Set<String> = []
+    private(set) var profiles: [String: Profile] = [:]
     /// Grows each time the chats load. An open chat must then load its messages again, because it can have missed some.
     private(set) var loadCount = 0
 
@@ -66,18 +67,77 @@ import SwiftUI
         }
     }
 
-    func send(_ text: String, to chat: Chat) async throws {
-        struct Body: Encodable {
-            let contentRaw: String
-            let asUser = true
+    /// Shows the message at once. Throws only if Slipmat cannot take such a message at all.
+    func send(_ text: String, to chat: Chat) throws {
+        let action = text.hasPrefix("/me ") ? text.dropFirst(4).trimmingCharacters(in: .whitespaces) : nil
+        if action == nil, text.hasPrefix("/") {
+            throw Failure(errorDescription: "This app does not know that command yet.")
         }
-        _ = try await api.post("chat/channels/\(chat.slug)/messages/", Body(contentRaw: text))
+        let message = ChatMessage(sending: action ?? text, isAction: action != nil, from: account)
+        chat.merge([message])
+        deliver(message, in: chat)
     }
 
-    func loadHistory(of chat: Chat) async throws {
-        let history: [ChatMessage] = try await API.decode(
-            api.get("chat/channels/\(chat.slug)/messages/", query: ["limit": "100"]))
-        chat.show(history: history.filter { !ignoredPIDs.contains($0.pid) })
+    /// Sends a new message, or tries a failed one again.
+    func deliver(_ message: ChatMessage, in chat: Chat) {
+        struct Body: Encodable {
+            let id: String
+            let contentRaw: String
+            let type: String?
+            let asUser = true
+        }
+        chat.setDelivery(.sending, of: message.id)
+        Task {
+            do {
+                _ = try await api.post(
+                    "chat/channels/\(chat.slug)/messages/",
+                    Body(id: message.id, contentRaw: message.text, type: message.type))
+                chat.setDelivery(nil, of: message.id)
+            } catch {
+                chat.setDelivery(.failed(error.localizedDescription), of: message.id)
+            }
+        }
+    }
+
+    /// Loads the newest messages and the people of a chat that the user opens.
+    func open(_ chat: Chat) async throws {
+        async let room: Void = loadRoom(of: chat)
+        let page = try await history(of: chat, before: nil)
+        chat.show(newest: page.messages, olderCursor: page.olderCursor)
+        do {
+            try await room
+        } catch {
+            Log.error("Could not load the members: \(error)")
+        }
+        await learnProfiles(of: page.messages)
+    }
+
+    func loadOlder(in chat: Chat) async throws {
+        guard let cursor = chat.olderCursor else { return }
+        let page = try await history(of: chat, before: cursor)
+        chat.show(older: page.messages, olderCursor: page.olderCursor)
+        await learnProfiles(of: page.messages)
+    }
+
+    private func history(of chat: Chat, before id: String?) async throws -> (messages: [ChatMessage], olderCursor: String?) {
+        let limit = 100
+        var query = ["limit": "\(limit)"]
+        query["before_message_id"] = id
+        let page: [ChatMessage] = try await API.decode(api.get("chat/channels/\(chat.slug)/messages/", query: query))
+        return (page.filter { !ignoredPIDs.contains($0.pid) }, page.count == limit ? page.first?.id : nil)
+    }
+
+    /// The members of a chat come with their profiles, but people who have left it do not.
+    private func learnProfiles(of messages: [ChatMessage]) async {
+        let unknown = Set(messages.filter { !$0.isSystem }.map(\.pid)).filter { profiles[$0] == nil }
+        guard !unknown.isEmpty else { return }
+        do {
+            let found: [Profile] = try await API.decode(
+                api.get("chat/profiles/", query: ["pids": unknown.joined(separator: ",")]))
+            for profile in found { profiles[profile.pid] = profile }
+        } catch {
+            Log.error("Could not load the profiles: \(error)")
+        }
     }
 
     func togglePin(_ chat: Chat) async throws {
@@ -148,24 +208,32 @@ import SwiftUI
         guard let state = chat.readState, state.membershipId == position.membershipId, state.readAt <= position.readAt
         else { return }
         if let last = chat.messages.last, last.createdAt > position.readAt {
-            try await refreshReadState(of: chat)
+            try await loadRoom(of: chat)
         } else {
             chat.apply(ReadState(membershipId: position.membershipId, readAt: position.readAt))
         }
     }
 
-    private func refreshReadState(of chat: Chat) async throws {
+    /// Loads the read state, the members and their profiles.
+    private func loadRoom(of chat: Chat) async throws {
         struct Body: Encodable {
             let currentChannelSlug: String
             let roomOnly = true
             let autoJoin = false
             let messageLimit = 1
         }
+        struct Room: Decodable {
+            let members: [String]?
+        }
         struct Reply: Decodable {
             let readStates: [String: ReadState]?
+            let currentChannel: Room?
+            let profilesByPid: [String: Profile]?
         }
         let reply: Reply = try await API.decode(api.post("chat/bootstrap/", Body(currentChannelSlug: chat.slug)))
         chat.apply(reply.readStates?[chat.slug])
+        chat.memberPIDs = Set(reply.currentChannel?.members ?? [])
+        profiles.merge(reply.profilesByPid ?? [:]) { $1 }
     }
 
     private func listen(to socket: URLSessionWebSocketTask, onConnect: () -> Void) async throws {
@@ -225,6 +293,10 @@ import SwiftUI
         switch event {
         case "chat.message":
             if let chat { try await receive(API.decode(value.json), in: chat) }
+        case "chat.reaction":
+            if let chat, let id = value["messageId"]?.stringValue, let pid = value["pid"]?.stringValue {
+                chat.setReaction(value["reaction"]?.stringValue, of: pid, to: id)
+            }
         case "chat.read_update":
             struct Update: Decodable {
                 let position: ReadPosition
@@ -255,10 +327,11 @@ import SwiftUI
             if known != nil { try await load() }
         } else if let known {
             // Slipmat adds the mentions some seconds after the message.
-            if known.mentions(account.pid) != message.mentions(account.pid) { try await refreshReadState(of: chat) }
+            if known.mentions(account.pid) != message.mentions(account.pid) { try await loadRoom(of: chat) }
         } else if isNew, !message.isSystem, message.pid != account.pid {
             chat.countUnread(message)
         }
+        if chat.hasHistory { await learnProfiles(of: [message]) }
     }
 }
 

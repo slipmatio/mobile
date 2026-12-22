@@ -256,9 +256,8 @@ struct ChatRow: View {
         return isOwn(message) ? "You" : message.nick
     }
 
-    /// A message that a member posts as an artist has the PID of the member and the name of the artist.
     private func isOwn(_ message: ChatMessage) -> Bool {
-        message.pid == chats.account.pid && message.type != "ARTIST"
+        message.pid == chats.account.pid && !message.isArtist
     }
 
     private static func time(of date: Date) -> String {

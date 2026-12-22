@@ -24,6 +24,14 @@ struct ChatSummary: Decodable {
     let lastMessage: ChatMessage?
 }
 
+/// A person as the API sends them.
+struct Profile: Decodable {
+    let pid: String
+    let nick: String
+    let photoUrl: String?
+    let lastSeen: String?
+}
+
 struct ReadPosition: Decodable {
     let membershipId: String
     let readAt: Date
@@ -47,6 +55,15 @@ struct ReadState: Decodable {
     var isMuted = false
     private(set) var messages: [ChatMessage] = []
     private(set) var readState: ReadState?
+    /// `false` until the first page of history loads. Before that, `messages` can hold only the last message.
+    private(set) var hasHistory = false
+    /// The oldest message of the loaded history, or `nil` when the history is complete. The view can lack this message,
+    /// because the app hides some.
+    private(set) var olderCursor: String?
+    /// Empty until the user opens the chat.
+    var memberPIDs: Set<String> = []
+    /// The text that the user has written but not sent.
+    var draft = ""
 
     /// The messages that have been on screen.
     @ObservationIgnored var seenIDs: Set<String> = []
@@ -70,26 +87,58 @@ struct ReadState: Decodable {
         if let last = summary.lastMessage { merge([last]) }
     }
 
-    /// Shows a page of the newest messages. Older messages go, because messages can be missing between them and the page.
-    func show(history: [ChatMessage]) {
-        guard let newest = history.last else { return }
-        messages.removeAll { $0 < newest }
-        merge(history)
+    /// Shows the page of the newest messages. Loaded messages before the page stay only if the page reaches them,
+    /// because otherwise messages can be missing in between.
+    func show(newest page: [ChatMessage], olderCursor: String?) {
+        let reachesLoaded = hasHistory && messages.contains { $0.id == page.first?.id }
+        messages.removeAll { message in
+            guard message.delivery == nil, let first = page.first, let last = page.last, message < last else { return false }
+            return !reachesLoaded || !(message < first)
+        }
+        merge(page)
+        if !reachesLoaded { self.olderCursor = olderCursor }
+        hasHistory = true
+    }
+
+    func show(older page: [ChatMessage], olderCursor: String?) {
+        merge(page)
+        self.olderCursor = olderCursor
     }
 
     /// Slipmat sends a message again when it changes, and the versions can come in any order.
     func merge(_ incoming: [ChatMessage]) {
-        for message in incoming {
-            if let index = messages.firstIndex(where: { $0.id == message.id }) {
-                if (messages[index].lastModifiedAt ?? .distantPast) <= (message.lastModifiedAt ?? .distantPast) {
-                    messages[index] = message
-                }
+        var merged = messages
+        var indexes = Dictionary(uniqueKeysWithValues: merged.indices.map { (merged[$0].id, $0) })
+        for var message in incoming {
+            if let index = indexes[message.id] {
+                let known = merged[index]
+                guard (known.lastModifiedAt ?? .distantPast) <= (message.lastModifiedAt ?? .distantPast) else { continue }
+                message.reactions = message.reactions ?? known.reactions
+                merged[index] = message
             } else {
-                messages.append(message)
+                indexes[message.id] = merged.count
+                merged.append(message)
             }
         }
-        messages.removeAll { $0.isHidden == true }
-        messages.sort(by: <)
+        merged.removeAll { $0.isHidden == true || $0.isEventNotice }
+        messages = merged.sorted(by: <)
+    }
+
+    /// Does nothing if the server has already sent the message back.
+    func setDelivery(_ delivery: ChatMessage.Delivery?, of id: String) {
+        guard let index = messages.firstIndex(where: { $0.id == id && $0.delivery != nil }) else { return }
+        messages[index].delivery = delivery
+    }
+
+    func setReaction(_ reaction: String?, of pid: String, to id: String) {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        var reactions = messages[index].reactions ?? [:]
+        reactions[pid] = reaction
+        messages[index].reactions = reactions
+    }
+
+    func remove(_ message: ChatMessage) {
+        messages.removeAll { $0.id == message.id }
     }
 
     func removeMessages(from pids: Set<String>) {
@@ -110,6 +159,6 @@ struct ReadState: Decodable {
     /// The last message that the user has read without a gap. A jump over unread messages leaves them unread.
     var readTarget: ChatMessage? {
         guard let first = messages.firstIndex(where: { $0.id == readState?.firstUnreadId }) else { return nil }
-        return messages[first...].prefix { seenIDs.contains($0.id) }.last
+        return messages[first...].prefix { seenIDs.contains($0.id) }.last { $0.delivery == nil }
     }
 }

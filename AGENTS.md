@@ -9,9 +9,10 @@ Pre-alpha.
 - [x] Authentication
 - [ ] Chat
   - [x] Channel list
-  - [ ] Message history, live messages, sending
-  - [ ] @-complete
+  - [x] Message history, live messages, sending
+  - [ ] Channel info
   - [ ] User profiles
+  - [ ] @-complete
   - [ ] Uploads
   - [ ] Embeds / rich messages
   - [ ] Commands
@@ -56,6 +57,10 @@ Run from the repo root.
 ```bash
 # QA: quick compile check
 skip android build --arch aarch64
+
+# Debug build, install and start: booted simulator, running emulator
+scripts/run-ios.sh
+scripts/run-android.sh
 
 # Full iOS build
 xcodebuild -workspace Project.xcworkspace -scheme "Slipmat App" \

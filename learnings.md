@@ -147,3 +147,24 @@ user scrolls up. In a test, scroll to the top before you read the rows.
 
 `state?.count = count + 1` crashes if `count` reads the same `@Observable` property. Change a local
 copy, then assign it.
+
+## `ScrollViewProxy.scrollTo` does nothing, or stops at the wrong place
+
+- An optional ID, such as `messages.last?.id`, never matches the ID of a row. Unwrap it first.
+- An animated scroll through a `LazyVStack` can stop before the end, because the heights of the rows
+  in between are not known. Scroll without animation.
+- Android: in `onAppear` of the scroll view there are no rows yet, and the call is lost. Call it when
+  the first row appears.
+- Android: rows added above during the scroll move the target. Load older rows after it.
+
+## Android: a new row changes its height after the first layout
+
+With a `Spacer` beside a text in an `HStack`, the first layout ignores the `Spacer`, and the text
+wraps one frame later. A list that scrolled to the row then cuts off its last line. Use padding and
+`frame(maxWidth: .infinity, alignment:)`.
+
+## `onScrollGeometryChange`: the container is smaller than the screen
+
+`containerSize` leaves out the insets of the bars. For the visible bottom, use
+`visibleRect.maxY - contentInsets.bottom`. On Android the action does not run for the first
+geometry, only for changes.
