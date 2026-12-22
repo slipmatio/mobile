@@ -35,6 +35,8 @@ struct ChatMessage: Identifiable, Equatable {
     var isAction: Bool { type == "ACTION" }
     /// A message that a member posts as an artist has the PID of the member and the name of the artist.
     var isArtist: Bool { type == "ARTIST" }
+    /// The name of an artist does not tell which member wrote the message, and a deleted account has no profile.
+    var leadsToProfile: Bool { !isArtist && pid != "deleted_user" }
 
     /// The other notices belong to live events, which show them in their own way.
     var isEventNotice: Bool {

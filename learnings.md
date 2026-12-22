@@ -111,6 +111,15 @@ to the screen as iOS does. Use `maxWidth: .infinity` with padding.
 Skip draws it in every `NavigationLink` in a `List`, and `.buttonStyle(.plain)` does not remove it.
 Use a `Button` that appends to the path of the `NavigationStack`.
 
+## Android: a gap where a list leaves out a section
+
+Skip makes an empty section for an `if` without a result between two sections of a `List`. Put the
+sections in a `ForEach` over those that have content.
+
+## `listRowInsets` does nothing
+
+It has no effect inside the label of a `Button`. Put it on the button.
+
 ## Android: huge tab icons
 
 Skip shows an SVG image in `tabItem` at the wrong size. Make the image resizable, with a frame of 16

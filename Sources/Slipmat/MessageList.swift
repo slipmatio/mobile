@@ -4,6 +4,7 @@ struct MessageList: View {
     @Environment(ChatSession.self) private var chats
     let chat: Chat
     let openPhoto: (URL) -> Void
+    let openProfile: (_ pid: String) -> Void
     /// The message under the "Unread messages" line. It stays while the user reads.
     @State private var firstUnreadID: String?
     @State private var hasOpened = false
@@ -11,9 +12,10 @@ struct MessageList: View {
     @State private var isScrolling = false
     @State private var isLoadingOlder = false
 
-    init(chat: Chat, openPhoto: @escaping (URL) -> Void) {
+    init(chat: Chat, openPhoto: @escaping (URL) -> Void, openProfile: @escaping (_ pid: String) -> Void) {
         self.chat = chat
         self.openPhoto = openPhoto
+        self.openProfile = openProfile
         let unread = chat.messages.first { $0.id == chat.readState?.firstUnreadId }
         _firstUnreadID = State(initialValue: unread?.id)
         _isAtEnd = State(initialValue: unread == nil)
@@ -24,7 +26,7 @@ struct MessageList: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
-                        MessageRow(row: row, chat: chat, openPhoto: openPhoto)
+                        MessageRow(row: row, chat: chat, openPhoto: openPhoto, openProfile: openProfile)
                             // In the row, because `scrollTo` ends at the edge of the row.
                             .padding(.bottom, row.id == chat.messages.last?.id ? 8 : 0)
                             .onAppear { appeared(row.message, proxy) }

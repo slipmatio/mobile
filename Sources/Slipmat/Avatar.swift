@@ -39,6 +39,12 @@ struct Avatar: View {
     }
 }
 
+extension Avatar {
+    init(_ person: Profile, size: CGFloat) {
+        self.init(photoURL: person.photo, initials: Self.initials(of: person.nick), colorKey: person.pid, size: size)
+    }
+}
+
 struct ChatAvatar: View {
     let chat: Chat
     let size: CGFloat

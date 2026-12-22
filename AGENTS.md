@@ -11,7 +11,7 @@ Pre-alpha.
   - [x] Channel list
   - [x] Message history, live messages, sending
   - [x] Channel info
-  - [ ] User profiles
+  - [x] User profiles
   - [ ] @-complete
   - [ ] Uploads
   - [ ] Embeds / rich messages

@@ -24,14 +24,6 @@ struct ChatSummary: Decodable {
     let lastMessage: ChatMessage?
 }
 
-/// A person as the API sends them.
-struct Profile: Decodable {
-    let pid: String
-    let nick: String
-    let photoUrl: String?
-    let lastSeen: String?
-}
-
 /// What a channel is about, and who is in it.
 struct Room: Decodable {
     let topic: String?
@@ -87,6 +79,13 @@ struct ReadState: Decodable, Equatable {
     var isDirect: Bool { personPID != nil }
     var unreadCount: Int { readState?.unreadCount ?? 0 }
     var mentionCount: Int { readState?.mentionCount ?? 0 }
+
+    /// The newest photos of the messages that are loaded, because Slipmat has no list of all photos.
+    var recentPhotos: [PhotoItem] {
+        var seen: Set<URL> = []
+        let urls = messages.reversed().compactMap { $0.photo.flatMap { URL(string: $0.url) } }
+        return urls.filter { seen.insert($0).inserted }.prefix(20).map { PhotoItem(url: $0) }
+    }
 
     init(_ summary: ChatSummary, store: Store) {
         slug = summary.slug
@@ -197,6 +196,11 @@ struct ReadState: Decodable, Equatable {
 
     func removeMessages(from pids: Set<String>) {
         messages.removeAll { pids.contains($0.pid) }
+    }
+
+    /// Makes the next page of the newest messages replace all others.
+    func forgetHistory() {
+        hasHistory = false
     }
 
     func countUnread(_ message: ChatMessage) {

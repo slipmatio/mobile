@@ -18,6 +18,7 @@ struct MessageRow: View {
     let row: Item
     let chat: Chat
     let openPhoto: (URL) -> Void
+    let openProfile: (_ pid: String) -> Void
 
     private var message: ChatMessage { row.message }
 
@@ -61,7 +62,9 @@ struct MessageRow: View {
                         .frame(width: 34, height: 1)
                 }
             }
-            MessageBubble(row: row, showsName: !chat.isDirect && row.startsGroup, openPhoto: openPhoto) {
+            MessageBubble(
+                row: row, showsName: !chat.isDirect && row.startsGroup, openPhoto: openPhoto, openProfile: openProfile
+            ) {
                 chats.deliver(message, in: chat)
             }
             .contextMenu { menu }
@@ -77,9 +80,16 @@ struct MessageRow: View {
         if message.isArtist {
             Avatar(photoURL: chat.photoURL, initials: Avatar.initials(of: message.nick), colorKey: message.nick, size: 34)
         } else {
-            Avatar(
-                photoURL: chats.profiles[message.pid]?.photoUrl.flatMap { URL(string: $0) },
-                initials: Avatar.initials(of: message.nick), colorKey: message.pid, size: 34)
+            Button {
+                openProfile(message.pid)
+            } label: {
+                Avatar(
+                    photoURL: chats.profiles[message.pid]?.photo, initials: Avatar.initials(of: message.nick),
+                    colorKey: message.pid, size: 34)
+            }
+            .buttonStyle(.plain)
+            .allowsHitTesting(message.leadsToProfile)
+            .accessibilityLabel(Text(message.nick))
         }
     }
 

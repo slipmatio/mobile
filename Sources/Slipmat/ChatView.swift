@@ -3,7 +3,7 @@ import SwiftUI
 struct ChatView: View {
     @Environment(ChatSession.self) private var chats
     let chat: Chat
-    let openInfo: () -> Void
+    let open: (ChatScreen) -> Void
     @State private var problem: String?
     @State private var photo: PhotoItem?
 
@@ -45,7 +45,7 @@ struct ChatView: View {
 
     @ViewBuilder private var messages: some View {
         if chat.hasHistory, !chat.messages.isEmpty {
-            MessageList(chat: chat) { photo = PhotoItem(url: $0) }
+            MessageList(chat: chat, openPhoto: { photo = PhotoItem(url: $0) }, openProfile: { open(.profile(pid: $0)) })
         } else {
             VStack(spacing: 12) {
                 if let problem, !chat.hasHistory {
@@ -82,16 +82,16 @@ struct ChatView: View {
 
     private var avatar: some View {
         infoButton { ChatAvatar(chat: chat, size: 38) }
-            .accessibilityLabel("Channel info")
+            .accessibilityLabel(Text(chat.isDirect ? "Profile" : "Channel info"))
     }
 
-    @ViewBuilder private func infoButton(@ViewBuilder label: () -> some View) -> some View {
-        if chat.isDirect {
+    private func infoButton(@ViewBuilder label: () -> some View) -> some View {
+        Button {
+            open(chat.personPID.map { .profile(pid: $0) } ?? .channelInfo(chat))
+        } label: {
             label()
-        } else {
-            Button { openInfo() } label: { label() }
-                .buttonStyle(.plain)
         }
+        .buttonStyle(.plain)
     }
 
     private func load() async {
@@ -106,6 +106,8 @@ struct ChatView: View {
 
 struct PhotoItem: Identifiable {
     let url: URL
+    /// The same photo in a smaller size, if there is one.
+    var thumbnail: URL?
     var id: URL { url }
 }
 

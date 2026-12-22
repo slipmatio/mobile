@@ -186,7 +186,7 @@ struct LinkPreviews: Decodable {
     }
 }
 
-private extension URL {
+extension URL {
     init?(web text: String?) {
         guard let text, let url = URL(string: text), url.scheme == "https" || url.scheme == "http" else { return nil }
         self = url

@@ -5,6 +5,7 @@ struct MessageBubble: View {
     let row: MessageRow.Item
     let showsName: Bool
     let openPhoto: (URL) -> Void
+    let openProfile: (_ pid: String) -> Void
     let retry: () -> Void
 
     private static let cardWidth: CGFloat = 272
@@ -37,10 +38,16 @@ struct MessageBubble: View {
     private var hasName: Bool { showsName && !message.isAction && (!row.isOwn || message.isArtist) }
 
     private var name: some View {
-        Text(message.nick)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(nameColor)
-            .lineLimit(1)
+        Button {
+            openProfile(message.pid)
+        } label: {
+            Text(message.nick)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(nameColor)
+                .lineLimit(1)
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(message.leadsToProfile)
     }
 
     private var nameColor: Color {

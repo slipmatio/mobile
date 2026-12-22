@@ -18,7 +18,8 @@ import SwiftUI
     private(set) var loadCount = 0
 
     private var chats: [Chat] = []
-    private var ignoredPIDs: Set<String> = []
+    /// The people whom the user has blocked, and those whose messages the user has hidden on the website.
+    private(set) var ignoredPIDs: Set<String> = []
     private let api: API
     private let store: Store
     private var lastFrameAt = Date.now
@@ -334,6 +335,9 @@ import SwiftUI
             let left = onlinePIDs.subtracting(online).filter { profiles[$0] != nil }
             onlinePIDs = online
             await loadProfiles(left)
+        case "chat.user_profile_update":
+            // The profile in the message is the one for strangers, without the names that only friends see.
+            if let pid = value["user"]?["pid"]?.stringValue, profiles[pid] != nil { await loadProfiles([pid]) }
         case "chat.user_join", "chat.user_part", "chat.channel_update", "chat.privilege_change", "chat.user_banned",
              "chat.user_unbanned":
             guard let chat, chat.room != nil else { return }
@@ -368,6 +372,92 @@ import SwiftUI
             chat.countUnread(message)
         }
         if chat.hasHistory { await learnProfiles(of: [message]) }
+    }
+}
+
+/// The other people, and what the user can do with them.
+extension ChatSession {
+    /// The channels in which both the user and the person are, as far as the app knows.
+    func sharedChannels(with pid: String, _ page: CommunityPage?) -> [Chat] {
+        let slugs = Set((page?.channels ?? []).map(\.slug))
+        return sortedChats.filter { !$0.isDirect && (slugs.contains($0.slug) || $0.room?.members?.contains(pid) == true) }
+    }
+
+    func directChat(with pid: String) -> Chat? {
+        chats.first { $0.personPID == pid }
+    }
+
+    func profilePage(of pid: String) async throws -> ProfilePage {
+        let page: ProfilePage = try await API.decode(api.get("account/profiles/\(pid)/"))
+        profiles[pid] = page.profile
+        return page
+    }
+
+    /// `nil` if the user is not a member of the Slipmat Community, or the person does not show the page to them.
+    func communityPage(of nick: String) async throws -> CommunityPage? {
+        do {
+            return try await API.decode(api.get("account/community/members/\(nick)/"))
+        } catch let error as APIError where error.status == 403 || error.status == 404 {
+            return nil
+        }
+    }
+
+    func commonFriends(with pid: String) async throws -> [Friend] {
+        struct Reply: Decodable {
+            let friends: [Friend]
+        }
+        let reply: Reply = try await API.decode(api.get("account/friends/common/\(pid)/", query: ["limit": "100"]))
+        return reply.friends
+    }
+
+    func loadUnknownProfiles(_ pids: [String]) async {
+        await loadProfiles(Set(pids).filter { profiles[$0] == nil })
+    }
+
+    /// Opens the direct messages with a person, and makes them if there are none.
+    func startDirectChat(with pid: String) async throws -> Chat {
+        struct Reply: Decodable {
+            let channel: ChatSummary
+        }
+        if let chat = directChat(with: pid) { return chat }
+        let reply: Reply = try await API.decode(api.post("chat/dm/start/", ["targetPid": pid]))
+        // Slipmat also tells about the new chat over the socket, which can be faster.
+        if let chat = chat(reply.channel.slug) { return chat }
+        let chat = Chat(reply.channel, store: store)
+        chat.update(reply.channel, readState: nil)
+        chats.append(chat)
+        return chat
+    }
+
+    func askToBeFriends(_ pid: String) async throws {
+        _ = try await api.post("account/friends/requests/", ["targetPid": pid])
+    }
+
+    func answerFriendRequest(of pid: String, accept: Bool) async throws {
+        _ = try await api.post("account/friends/requests/\(accept ? "accept" : "reject")/", ["arg": pid])
+    }
+
+    func removeFriend(_ pid: String) async throws {
+        _ = try await api.post("account/friends/remove/", ["arg": pid])
+    }
+
+    /// Stops the direct messages of a person, and hides their messages in all chats.
+    func block(_ pid: String) async throws {
+        _ = try await api.post("account/blocks/add/", ["arg": pid])
+        ignoredPIDs.insert(pid)
+        for chat in chats { chat.removeMessages(from: ignoredPIDs) }
+        // The unread counts and the last messages of the chats change too. Without a connection, they load later.
+        try? await load()
+    }
+
+    func unblock(_ pid: String) async throws {
+        // Slipmat keeps the hidden messages apart from the block.
+        _ = try await api.post("account/blocks/remove/", ["arg": pid])
+        _ = try await api.post("account/ignores/remove/", ["arg": pid])
+        ignoredPIDs.remove(pid)
+        // The messages of the person can be anywhere in the history.
+        for chat in chats { chat.forgetHistory() }
+        try? await load()
     }
 }
 

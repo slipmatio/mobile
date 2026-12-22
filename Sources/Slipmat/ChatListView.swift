@@ -1,23 +1,38 @@
 import SwiftUI
 
-struct ChatListView: View {
-    /// Holds the chat itself, so that the screen of a chat that the user leaves keeps its content while it slides away.
-    private struct Screen: Hashable, Identifiable {
-        let chat: Chat
-        var isInfo = false
+/// A screen that opens from the chat list. It holds the chat itself, so that the screen of a chat that the user leaves
+/// keeps its content while it slides away.
+enum ChatScreen: Hashable {
+    case chat(Chat)
+    case channelInfo(Chat)
+    case profile(pid: String)
 
-        var id: String { isInfo ? "\(chat.id)/info" : chat.id }
-
-        static func == (a: Self, b: Self) -> Bool { a.id == b.id }
-
-        func hash(into hasher: inout Hasher) { hasher.combine(id) }
+    private var id: String {
+        switch self {
+        case .chat(let chat): "chat/\(chat.id)"
+        case .channelInfo(let chat): "info/\(chat.id)"
+        case .profile(let pid): "profile/\(pid)"
+        }
     }
 
+    var chat: Chat? {
+        switch self {
+        case .chat(let chat), .channelInfo(let chat): chat
+        case .profile: nil
+        }
+    }
+
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+struct ChatListView: View {
     @Environment(Session.self) private var session
     @Environment(ChatSession.self) private var chats
     @State private var search = ""
     @State private var problem: String?
-    @State private var path: [Screen] = []
+    @State private var path: [ChatScreen] = []
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -25,20 +40,33 @@ struct ChatListView: View {
                 .themedScreen()
                 .navigationTitle(chats.isConnected ? "Chats" : "Connecting…")
                 .toolbar { accountItem }
-                .navigationDestination(for: Screen.self) { screen in
-                    if screen.isInfo {
-                        ChannelInfoView(chat: screen.chat)
-                    } else {
-                        ChatView(chat: screen.chat) { path.append(Screen(chat: screen.chat, isInfo: true)) }
+                .navigationDestination(for: ChatScreen.self) { screen in
+                    switch screen {
+                    case .chat(let chat):
+                        ChatView(chat: chat, open: open)
+                    case .channelInfo(let chat):
+                        ChannelInfoView(chat: chat) { open(.profile(pid: $0)) }
+                    case .profile(let pid):
+                        let isFromDirectChat = path.prefix { $0 != screen }.contains { $0.chat?.personPID == pid }
+                        ProfileView(pid: pid, isFromDirectChat: isFromDirectChat, open: open)
                     }
                 }
         }
         // The user can leave the open chat, here or on another device.
-        .onChange(of: chats.loadCount) { path.removeAll { chats.chat($0.chat.slug) == nil } }
+        .onChange(of: chats.loadCount) { path.removeAll { $0.chat.map { chats.chat($0.slug) == nil } == true } }
         .alert("Could not save the change", isPresented: hasProblem) {
             Button("OK") {}
         } message: {
             Text(problem ?? "")
+        }
+    }
+
+    /// Goes back to a screen that the user came from, so that people and chats that lead to each other do not pile up.
+    private func open(_ screen: ChatScreen) {
+        if let index = path.firstIndex(of: screen) {
+            path.removeSubrange((index + 1)...)
+        } else {
+            path.append(screen)
         }
     }
 
@@ -95,14 +123,14 @@ struct ChatListView: View {
         #if os(Android)
         // Skip draws a chevron in a navigation link, and cannot tint a separator.
         Button {
-            path.append(Screen(chat: chat))
+            open(.chat(chat))
         } label: {
             ChatRow(chat: chat)
         }
         #else
         // Without `AnyView`, the list draws the move of a dropped row twice.
         AnyView(
-            NavigationLink(value: Screen(chat: chat)) {
+            NavigationLink(value: ChatScreen.chat(chat)) {
                 ChatRow(chat: chat)
             }
             .navigationLinkIndicatorVisibility(.hidden)
