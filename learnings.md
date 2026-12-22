@@ -106,6 +106,15 @@ dialog. The user must answer it with "Always Allow".
 `.frame(maxWidth: 480)` on a narrower screen makes the content 480 wide. Android does not clamp it
 to the screen as iOS does. Use `maxWidth: .infinity` with padding.
 
+`maxHeight` has the same problem: Android cuts off both ends of a scroll view that gets less room,
+and the user cannot scroll to them. Limit the height with a `GeometryReader`.
+
+## Android: a pushed screen shows the screen that was there before
+
+Skip tells the values in the path of a `NavigationStack` apart by their `id`, or else by their
+description. An enum case that holds a class has the same description for each object. Make the type
+of the path `Identifiable`.
+
 ## Android: a chevron in each list row
 
 Skip draws it in every `NavigationLink` in a `List`, and `.buttonStyle(.plain)` does not remove it.
@@ -190,6 +199,21 @@ gets the large photo and scales it down badly. Show no larger copy, or give it a
 A picture near it can take the touch. `clipped` hides the part of a view that is outside its frame,
 but that part still takes touches. Use `allowsHitTesting(false)` on a picture that is larger than its
 frame.
+
+## iOS: the keyboard closes when a list gets its first row
+
+If an `if` chooses the view below `safeAreaInset` or `safeAreaBar`, a change makes the view in the
+bar again, and its text field loses the focus. Put the `if` in a stack.
+
+## iOS: the keyboard covers the text field after the user goes back
+
+The keyboard was open when the next screen came. It opens again with the old screen, which does not
+move. Send `resignFirstResponder` before you push.
+
+## `axe`: "The input was refused"
+
+`axe` 2.3.0 cannot tap on a simulator with iOS 17.4. For a small iPhone, make an iPhone SE (3rd
+generation) with the newest runtime: `xcrun simctl create`.
 
 ## `axe describe-ui` returns only an empty application
 

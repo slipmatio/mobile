@@ -13,8 +13,9 @@ typealias PhotoLoader = @Sendable () async throws -> ChatMessage.Photo
 struct AttachButton: View {
     /// How many more photos fit in the draft.
     let limit: Int
+    /// Shows the photo library.
+    @Binding var isChoosing: Bool
     let attach: ([PhotoLoader]) -> Void
-    @State private var isChoosing = false
     #if !os(Android)
     @State private var chosen: [PhotosPickerItem] = []
     #endif
@@ -27,7 +28,15 @@ struct AttachButton: View {
         button
             .disabled(limit <= 0)
             .accessibilityLabel("Add a photo")
-            #if !os(Android)
+            #if os(Android)
+            .onChange(of: isChoosing) {
+                guard isChoosing else { return }
+                isChoosing = false
+                AndroidPhotos.pick(limit: limit) { uris in
+                    attach(uris.map { uri in { try await PhotoMaker.shared.photo(from: uri) } })
+                }
+            }
+            #else
             .photosPicker(
                 isPresented: $isChoosing, selection: $chosen, maxSelectionCount: limit, selectionBehavior: .ordered,
                 matching: .images, preferredItemEncoding: .current)
@@ -62,7 +71,7 @@ struct AttachButton: View {
         if hasCamera {
             Menu {
                 Button {
-                    choosePhotos()
+                    isChoosing = true
                 } label: {
                     SymbolLabel("Photo library", symbol: "photo.on.rectangle")
                 }
@@ -80,7 +89,7 @@ struct AttachButton: View {
             #endif
         } else {
             Button {
-                choosePhotos()
+                isChoosing = true
             } label: {
                 label
             }
@@ -102,16 +111,6 @@ struct AttachButton: View {
         AndroidPhotos.hasCamera()
         #else
         false
-        #endif
-    }
-
-    private func choosePhotos() {
-        #if os(Android)
-        AndroidPhotos.pick(limit: limit) { uris in
-            attach(uris.map { uri in { try await PhotoMaker.shared.photo(from: uri) } })
-        }
-        #else
-        isChoosing = true
         #endif
     }
 

@@ -37,21 +37,28 @@ struct ChatView: View {
         // The keyboard must make the list smaller, or it covers the newest messages.
         VStack(spacing: 0) {
             messages
-                .overlay(alignment: .bottom) { mentionList }
+                .overlay(alignment: .bottom) { completions }
             composer
         }
         #else
-        messages
-            .overlay(alignment: .bottom) { mentionList }
+        // For the reason of the stack, see "the keyboard closes when a list gets its first row" in `learnings.md`.
+        ZStack { messages }
+            .overlay(alignment: .bottom) { completions }
             .chatBar { composer }
         #endif
     }
 
     private var composer: some View {
-        MessageComposer(chat: chat, caret: $caret) { photo = PhotoItem(url: $0) }
+        MessageComposer(chat: chat, caret: $caret, open: open) { photo = PhotoItem(url: $0) }
     }
 
-    private var mentionList: some View { MentionList(chat: chat, caret: $caret) }
+    /// At most one of them has something to show.
+    private var completions: some View {
+        ZStack(alignment: .bottom) {
+            MentionList(chat: chat, caret: $caret)
+            CommandList(chat: chat, caret: $caret)
+        }
+    }
 
     @ViewBuilder private var messages: some View {
         if chat.hasHistory, !chat.messages.isEmpty {
@@ -99,7 +106,7 @@ struct ChatView: View {
 
     private func infoButton(@ViewBuilder label: () -> some View) -> some View {
         Button {
-            open(chat.personPID.map { .profile(pid: $0) } ?? .channelInfo(chat))
+            open(chat.infoScreen)
         } label: {
             label()
         }

@@ -2,13 +2,14 @@ import SwiftUI
 
 /// A screen that opens from the chat list. It holds the chat itself, so that the screen of a chat that the user leaves
 /// keeps its content while it slides away.
-enum ChatScreen: Hashable {
+/// For the reason of `Identifiable`, see "a pushed screen shows the screen that was there before" in `learnings.md`.
+enum ChatScreen: Hashable, Identifiable {
     case chat(Chat)
     case channelInfo(Chat)
     case profile(pid: String)
     case post(ChatMessage)
 
-    private var id: String {
+    var id: String {
         switch self {
         case .chat(let chat): "chat/\(chat.id)"
         case .channelInfo(let chat): "info/\(chat.id)"
@@ -27,6 +28,11 @@ enum ChatScreen: Hashable {
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+extension Chat {
+    /// Who is in the chat: the channel info, or the profile of the other person in direct messages.
+    var infoScreen: ChatScreen { personPID.map { .profile(pid: $0) } ?? .channelInfo(self) }
 }
 
 struct ChatListView: View {
@@ -67,6 +73,10 @@ struct ChatListView: View {
 
     /// Goes back to a screen that the user came from, so that people and chats that lead to each other do not pile up.
     private func open(_ screen: ChatScreen) {
+        #if os(iOS)
+        // Without this, the keyboard comes back with the chat later and covers the composer.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
         if let index = path.firstIndex(of: screen) {
             path.removeSubrange((index + 1)...)
         } else {

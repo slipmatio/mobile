@@ -49,6 +49,12 @@ struct API: Sendable {
         try await send("PATCH", path, body)
     }
 
+    func delete(_ path: String) async throws -> Data {
+        var request = request(path)
+        request.httpMethod = "DELETE"
+        return try await send(request)
+    }
+
     /// Sends a photo with the fields of a form. `onProgress` gets the part that is sent, from 0 to 1.
     func upload(
         _ path: String, fields: [String: String], photo: URL, onProgress: @escaping @Sendable (Double) -> Void

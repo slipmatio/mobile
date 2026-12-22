@@ -40,7 +40,9 @@ struct ProfileView: View {
     private var person: Profile? { chats.profiles[pid] }
     private var isOwn: Bool { pid == chats.account.pid }
     private var isBot: Bool { pid == Profile.botPID }
-    private var isBlocked: Bool { chats.ignoredPIDs.contains(pid) }
+    /// A block also hides the messages, but the user can hide them without a block.
+    private var isIgnored: Bool { chats.ignoredPIDs.contains(pid) }
+    private var isBlocked: Bool { page?.friendshipStatus == .blocked }
     private var directChat: Chat? { chats.directChat(with: pid) }
 
     // MARK: Header
@@ -58,13 +60,18 @@ struct ProfileView: View {
                 } label: {
                     ActionTile(title: "Edit Profile", symbol: "pencil")
                 }
-            } else if isBlocked {
+            } else if isBlocked || isIgnored {
                 Button {
-                    change(orSay: "Could not unblock \(person.nick)") { try await chats.unblock(pid) }
+                    change(orSay: "Could not show the messages of \(person.nick)") {
+                        if isBlocked { try await chats.unblock(pid) } else { try await chats.unignore(pid) }
+                    }
                 } label: {
-                    ActionTile(title: "Unblock", symbol: "hand.raised.slash.fill")
+                    // Only the page tells which of the two it is.
+                    let isKnown = page != nil && !isSaving
+                    ActionTile(
+                        title: !isKnown ? " " : isBlocked ? "Unblock" : "Unignore", symbol: "hand.raised.slash.fill")
                 }
-                .disabled(isSaving)
+                .disabled(isSaving || page == nil)
             } else if !isBot {
                 actions(person)
             }

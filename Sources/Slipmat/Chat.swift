@@ -255,9 +255,9 @@ struct DraftPhoto: Identifiable {
         messages.removeAll { pids.contains($0.pid) }
     }
 
-    /// Makes the next page of the newest messages replace all others.
-    func forgetHistory() {
-        hasHistory = false
+    /// Tells that messages can be missing anywhere in the history. See `gapID`.
+    func markIncomplete() {
+        gapID = messages.first { $0.delivery == nil }?.id
     }
 
     func countUnread(_ message: ChatMessage) {

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A person as the API sends them.
-struct Profile: Decodable {
+struct Profile: Decodable, Identifiable {
     let pid: String
     let nick: String
     /// The real name, if the person shows it to the user.
@@ -18,6 +18,7 @@ struct Profile: Decodable {
     /// ElvisBot has a profile but no account, so nobody can write to it, befriend it or block it.
     static let botPID = "elvisbot"
 
+    var id: String { pid }
     var title: String { [name ?? "", nick].first { !$0.isEmpty }! }
     var photo: URL? { photoUrl.flatMap { URL(string: $0) } }
     var place: String? { [cityLabel, country].compactMap { $0 }.first { !$0.isEmpty } }

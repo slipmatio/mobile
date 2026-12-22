@@ -3,19 +3,20 @@ import SwiftUI
 import UniformTypeIdentifiers
 #endif
 
-/// The text field for a message. It colors the mentions, which `TextField` cannot do on iOS.
+/// The text field for a message. It colors parts of the text, which `TextField` cannot do on iOS.
 struct ComposerField: View {
     @Binding var text: String
     /// The UTF-16 offset of the caret, or `nil` if the user is not typing or has selected text. To move the caret, change
     /// it together with the text.
     @Binding var caret: Int?
-    let mentions: [Range<Int>]
+    /// The mentions and the command, as UTF-16 offsets.
+    let highlights: [Range<Int>]
     let prompt: String
     let pastePhotos: ([PhotoLoader]) -> Void
 
     #if os(iOS)
     var body: some View {
-        ComposerTextView(text: $text, caret: $caret, mentions: mentions, pastePhotos: pastePhotos)
+        ComposerTextView(text: $text, caret: $caret, highlights: highlights, pastePhotos: pastePhotos)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(prompt)
@@ -44,14 +45,14 @@ struct ComposerField: View {
             #if os(Android)
             .textFieldContentPadding(top: 10, leading: 16, bottom: 10, trailing: 0)
             .composeModifier {
-                MentionFieldModifier(mentions: mentions.flatMap { [$0.lowerBound, $0.upperBound] }, hex: Theme.linkHex) {
+                HighlightModifier(highlights: highlights.flatMap { [$0.lowerBound, $0.upperBound] }, hex: Theme.linkHex) {
                     caret = $0 < 0 ? nil : $0
                 }
             }
             #endif
     }
 
-    /// Only moves the caret. `MentionFieldModifier` reports where it is, because Skip cannot read a `TextSelection`.
+    /// Only moves the caret. `HighlightModifier` reports where it is, because Skip cannot read a `TextSelection`.
     private var selection: Binding<TextSelection?> {
         Binding {
             caret.map { offset in
@@ -97,7 +98,7 @@ private extension NSItemProvider {
 private struct ComposerTextView: UIViewRepresentable {
     @Binding var text: String
     @Binding var caret: Int?
-    let mentions: [Range<Int>]
+    let highlights: [Range<Int>]
     let pastePhotos: ([PhotoLoader]) -> Void
 
     private static let font = UIFont.systemFont(ofSize: 17)
@@ -128,7 +129,7 @@ private struct ComposerTextView: UIViewRepresentable {
             view.selectedRange = NSRange(location: caret ?? text.utf16.count, length: 0)
             context.coordinator.isUpdating = false
         }
-        colorMentions(in: view)
+        colorHighlights(in: view)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
@@ -138,17 +139,17 @@ private struct ComposerTextView: UIViewRepresentable {
         return CGSize(width: width, height: min(height, Self.maxHeight))
     }
 
-    private func colorMentions(in view: UITextView) {
+    private func colorHighlights(in view: UITextView) {
         // An input method, such as the one for Japanese, styles the text that it is still composing.
         guard view.markedTextRange == nil else { return }
         let storage = view.textStorage
         storage.beginEditing()
         storage.addAttribute(.foregroundColor, value: UIColor.white, range: NSRange(location: 0, length: storage.length))
-        for mention in mentions where mention.upperBound <= storage.length {
-            storage.addAttribute(.foregroundColor, value: UIColor(Theme.link), range: NSRange(mention))
+        for highlight in highlights where highlight.upperBound <= storage.length {
+            storage.addAttribute(.foregroundColor, value: UIColor(Theme.link), range: NSRange(highlight))
         }
         storage.endEditing()
-        // Text after a mention would take its color.
+        // Text after a highlight would take its color.
         view.typingAttributes = [.font: Self.font, .foregroundColor: UIColor.white]
     }
 
@@ -184,16 +185,16 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 
-/// Colors the mentions in a text field, and reports the caret, or -1 if there is a selection.
-struct MentionFieldModifier: ContentModifier {
-    /// The start and the end of each mention in turn, because Skip cannot bridge an array of ranges.
-    let mentions: [Int]
+/// Colors parts of a text field, and reports the caret, or -1 if there is a selection.
+struct HighlightModifier: ContentModifier {
+    /// The start and the end of each part in turn, because Skip cannot bridge an array of ranges.
+    let highlights: [Int]
     let hex: Int
     let onMove: (Int) -> Void
 
     // For the reason, see "passing non-escaping parameter" in `learnings.md`.
-    init(mentions: [Int], hex: Int, onMove: @escaping (Int) -> Void) {
-        self.mentions = mentions
+    init(highlights: [Int], hex: Int, onMove: @escaping (Int) -> Void) {
+        self.highlights = highlights
         self.hex = hex
         self.onMove = onMove
     }
@@ -208,9 +209,9 @@ struct MentionFieldModifier: ContentModifier {
                 },
                 visualTransformation: VisualTransformation { text in
                     let styled = AnnotatedString.Builder(text)
-                    for index in stride(from: 0, to: mentions.count, by: 2) {
-                        if mentions[index + 1] <= text.length {
-                            styled.addStyle(SpanStyle(color: color), mentions[index], mentions[index + 1])
+                    for index in stride(from: 0, to: highlights.count, by: 2) {
+                        if highlights[index + 1] <= text.length {
+                            styled.addStyle(SpanStyle(color: color), highlights[index], highlights[index + 1])
                         }
                     }
                     return TransformedText(styled.toAnnotatedString(), OffsetMapping.Identity)

@@ -20,11 +20,15 @@ import SwiftUI
     private(set) var loadCount = 0
 
     private var chats: [Chat] = []
-    /// The people whom the user has blocked, and those whose messages the user has hidden on the website.
+    /// The people whose messages the user does not see: those whom they have blocked, and those whom they ignore.
     private(set) var ignoredPIDs: Set<String> = []
     private let api: API
     private let store: Store
     private var lastFrameAt = Date.now
+    /// `nil` while the app is not connected.
+    @ObservationIgnored private var socket: URLSessionWebSocketTask?
+    /// The commands that wait for an answer, oldest first, by name. An answer tells only the name.
+    @ObservationIgnored private var asked: [String: [CommandWaiter]] = [:]
 
     init(api: API, account: Account, store: Store) {
         self.api = api
@@ -63,6 +67,10 @@ import SwiftUI
                 Log.error("Chat disconnected: \(error)")
             }
             isConnected = false
+            self.socket = nil
+            // The answers can only come over the socket that is gone.
+            for waiter in asked.values.joined() { waiter.finish(.failure(Self.lostConnection)) }
+            asked = [:]
             onlinePIDs = []
             socket.cancel(with: .goingAway, reason: nil)
             if (socket.response as? HTTPURLResponse)?.statusCode == 403 {
@@ -85,11 +93,8 @@ import SwiftUI
     /// Shows the messages at once. Throws only if Slipmat cannot take such a message at all.
     func send(_ text: String, photos: [ChatMessage.Photo], to chat: Chat) throws {
         let action = text.hasPrefix("/me ") ? text.dropFirst(4).trimmingCharacters(in: .whitespaces) : nil
-        if !photos.isEmpty, text.hasPrefix("/") {
-            throw Failure(errorDescription: "A caption cannot start with a slash.")
-        }
-        if action == nil, text.hasPrefix("/") {
-            throw Failure(errorDescription: "This app does not know that command yet.")
+        if text.hasPrefix("/"), action == nil || !photos.isEmpty {
+            throw Failure(errorDescription: "A \(photos.isEmpty ? "message" : "caption") cannot start with a slash.")
         }
         let messages = if photos.isEmpty {
             [ChatMessage(sending: action ?? text, isAction: action != nil, from: account)]
@@ -315,6 +320,7 @@ import SwiftUI
         try await load()
         try await handle(first)
         isConnected = true
+        self.socket = socket
         onConnect()
 
         lastFrameAt = .now
@@ -401,6 +407,10 @@ import SwiftUI
             }
         case "chat.channel_added", "chat.channel_removed", "chat.refresh":
             try await load()
+        case "chat.command_response":
+            let answer: CommandAnswer = try API.decode(value.json)
+            guard asked[answer.command]?.isEmpty == false else { return }
+            asked[answer.command]?.removeFirst().finish(.success(answer))
         default:
             break
         }
@@ -473,10 +483,33 @@ extension ChatSession {
         }
         if let chat = directChat(with: pid) { return chat }
         let reply: Reply = try await API.decode(api.post("chat/dm/start/", ["targetPid": pid]))
+        return try await add(reply.channel)
+    }
+
+    func join(_ channel: String) async throws -> Chat {
+        struct Reply: Decodable {
+            let channel: ChatSummary
+        }
+        let slug = (channel.hasPrefix("#") ? String(channel.dropFirst()) : channel).lowercased()
+        if let chat = chat(slug) { return chat }
+        guard slug.wholeMatch(of: /[a-z0-9-]+/) != nil else {
+            throw Failure(errorDescription: "The name of a channel has only letters, numbers and hyphens, such as #sandbox.")
+        }
+        let reply: Reply = try await API.decode(api.post("chat/channels/\(slug)/join/", [String: String]()))
+        guard reply.channel.flavor != "event" else {
+            throw Failure(errorDescription: "This app does not show the chats of events yet.")
+        }
+        return try await add(reply.channel)
+    }
+
+    private func add(_ summary: ChatSummary) async throws -> Chat {
+        if summary.isHidden == true {
+            _ = try await api.patch("chat/channels/\(summary.slug)/membership/", ["isHidden": false])
+        }
         // Slipmat also tells about the new chat over the socket, which can be faster.
-        if let chat = chat(reply.channel.slug) { return chat }
-        let chat = Chat(reply.channel, store: store)
-        chat.update(reply.channel, readState: nil)
+        if let chat = chat(summary.slug) { return chat }
+        let chat = Chat(summary, store: store)
+        chat.update(summary, readState: nil)
         chats.append(chat)
         return chat
     }
@@ -496,6 +529,16 @@ extension ChatSession {
     /// Stops the direct messages of a person, and hides their messages in all chats.
     func block(_ pid: String) async throws {
         _ = try await api.post("account/blocks/add/", ["arg": pid])
+        await hideMessages(of: pid)
+    }
+
+    /// Hides the messages of a person in all chats, only for the user.
+    func ignore(_ pid: String) async throws {
+        _ = try await api.post("account/ignores/add/", ["arg": pid])
+        await hideMessages(of: pid)
+    }
+
+    private func hideMessages(of pid: String) async {
         ignoredPIDs.insert(pid)
         for chat in chats { chat.removeMessages(from: ignoredPIDs) }
         // The unread counts and the last messages of the chats change too. Without a connection, they load later.
@@ -505,11 +548,82 @@ extension ChatSession {
     func unblock(_ pid: String) async throws {
         // Slipmat keeps the hidden messages apart from the block.
         _ = try await api.post("account/blocks/remove/", ["arg": pid])
+        try await unignore(pid)
+    }
+
+    func unignore(_ pid: String) async throws {
         _ = try await api.post("account/ignores/remove/", ["arg": pid])
         ignoredPIDs.remove(pid)
         // The messages of the person can be anywhere in the history.
-        for chat in chats { chat.forgetHistory() }
+        for chat in chats { chat.markIncomplete() }
         try? await load()
+    }
+}
+
+/// The commands that Slipmat runs.
+extension ChatSession {
+    fileprivate static let lostConnection = Failure(
+        errorDescription: "The connection to Slipmat is down. Try again in a moment.")
+
+    /// Waits for the answer. Throws if Slipmat refuses the command.
+    func ask(_ command: Command, _ arguments: String, in chat: Chat) async throws -> CommandAnswer {
+        struct Frame: Encodable {
+            let event = "chat.command"
+            let command: String
+            let channelSlug: String
+            let args: String
+        }
+        guard let socket else { throw Self.lostConnection }
+        let frame = try JSONEncoder().encode(Frame(command: command.rawValue, channelSlug: chat.slug, args: arguments))
+        let answer = try await withCheckedThrowingContinuation { continuation in
+            let waiter = CommandWaiter(continuation)
+            asked[command.rawValue, default: []].append(waiter)
+            Task {
+                do {
+                    try await socket.send(.string(String(decoding: frame, as: UTF8.self)))
+                } catch {
+                    waiter.finish(.failure(Self.lostConnection))
+                }
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(10))
+                // It stays in `asked`, or a late answer would go to the next command of the same name.
+                waiter.finish(.failure(Failure(errorDescription: "Slipmat did not answer. Try again in a moment.")))
+            }
+        }
+        guard answer.status == "success" else { throw Failure(errorDescription: answer.message) }
+        return answer
+    }
+
+    /// Deletes a message of the user for everyone.
+    func delete(_ message: ChatMessage, in chat: Chat) async throws {
+        _ = try await api.delete("chat/messages/\(message.id)/")
+        chat.remove(message)
+    }
+}
+
+struct CommandAnswer: Decodable {
+    struct Details: Decodable {
+        let pid: String?
+    }
+
+    let command: String
+    let status: String
+    let message: String
+    let details: Details?
+}
+
+@MainActor private final class CommandWaiter {
+    private var continuation: CheckedContinuation<CommandAnswer, Error>?
+
+    init(_ continuation: CheckedContinuation<CommandAnswer, Error>) {
+        self.continuation = continuation
+    }
+
+    /// Only the first call has an effect.
+    func finish(_ result: Result<CommandAnswer, Error>) {
+        continuation?.resume(with: result)
+        continuation = nil
     }
 }
 
