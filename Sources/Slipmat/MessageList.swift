@@ -3,6 +3,8 @@ import SwiftUI
 struct MessageList: View {
     @Environment(ChatSession.self) private var chats
     let chat: Chat
+    /// How much of the top of the list is behind the header.
+    let topInset: CGFloat
     let openPhoto: (URL) -> Void
     let openProfile: (_ pid: String) -> Void
     let openPost: (ChatMessage) -> Void
@@ -17,14 +19,23 @@ struct MessageList: View {
     @State private var holdsUnread: Bool
     @State private var isScrolling = false
     @State private var isLoadingOlder = false
+    /// The part of `topInset` that moves all rows, so that the "Unread messages" line is below the header when the list
+    /// opens. A header must not move the messages that the user reads, so the rest only adds space above the first row.
+    @State private var openingInset: CGFloat
+    /// `topInset`, a moment later. See `isInsetChanging`.
+    @State private var shownInset: CGFloat
+    /// The list keeps its distance to the end, so that the space above the first row does not move the others. This must
+    /// be set before the space changes.
+    @State private var isInsetChanging = false
     /// The list is at its end if the distance is not larger.
     nonisolated fileprivate static let endMargin: CGFloat = 60
 
     init(
-        chat: Chat, openPhoto: @escaping (URL) -> Void, openProfile: @escaping (_ pid: String) -> Void,
-        openPost: @escaping (ChatMessage) -> Void
+        chat: Chat, topInset: CGFloat, openPhoto: @escaping (URL) -> Void,
+        openProfile: @escaping (_ pid: String) -> Void, openPost: @escaping (ChatMessage) -> Void
     ) {
         self.chat = chat
+        self.topInset = topInset
         self.openPhoto = openPhoto
         self.openProfile = openProfile
         self.openPost = openPost
@@ -32,6 +43,8 @@ struct MessageList: View {
         _firstUnreadID = State(initialValue: unread?.id)
         _isAtEnd = State(initialValue: unread == nil)
         _holdsUnread = State(initialValue: unread != nil)
+        _openingInset = State(initialValue: unread == nil ? 0 : topInset)
+        _shownInset = State(initialValue: topInset)
     }
 
     var body: some View {
@@ -43,6 +56,7 @@ struct MessageList: View {
                             row: row, chat: chat, openPhoto: openPhoto, openProfile: openProfile, openPost: openPost)
                             // In the row, because `scrollTo` ends at the edge of the row.
                             .padding(.bottom, row.id == chat.messages.last?.id ? 8 : 0)
+                            .padding(.top, row.id == chat.messages.first?.id ? max(0, shownInset - openingInset) : 0)
                             .onAppear { appeared(row.message, proxy) }
                             .task(id: row.id == chat.messages.first?.id) { await loadOlder(from: row.message) }
                     }
@@ -50,7 +64,7 @@ struct MessageList: View {
                 .padding(.top, 8)
             }
             .chatScrolling(
-                keepsEnd: isAtEnd && !holdsUnread || isLoadingOlder, isScrolling: $isScrolling
+                keepsEnd: isAtEnd && !holdsUnread || isLoadingOlder || isInsetChanging, isScrolling: $isScrolling
             ) { distance in
                 // The end also moves when rows get their real heights and when bars, the keyboard or a new line in the
                 // composer come in.
@@ -71,6 +85,15 @@ struct MessageList: View {
                 }
             }
             #endif
+            .contentMargins(.top, openingInset)
+            .task(id: topInset) {
+                guard shownInset != topInset else { return }
+                isInsetChanging = true
+                try? await Task.sleep(for: .milliseconds(20))
+                shownInset = topInset
+                try? await Task.sleep(for: .milliseconds(200))
+                if !Task.isCancelled { isInsetChanging = false }
+            }
             .scrollDismissesKeyboard(.interactively)
             .softEdges()
             .overlay(alignment: .bottomTrailing) {

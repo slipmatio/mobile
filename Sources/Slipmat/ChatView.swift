@@ -2,16 +2,32 @@ import SwiftUI
 
 struct ChatView: View {
     @Environment(ChatSession.self) private var chats
+    @Environment(EventStore.self) private var events
     let chat: Chat
     let open: (ChatScreen) -> Void
     @State private var problem: String?
     @State private var photo: PhotoItem?
     /// The place in the draft where the user types. See `ComposerField`.
     @State private var caret: Int?
+    @State private var barHeight: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
+    /// The list needs the height of the header when it opens, to find its place.
+    @State private var isMeasured = false
 
     var body: some View {
         content
+            .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.top) {
+                barHeight = $0
+                if event == nil { isMeasured = true }
+            }
             .themedScreen()
+            // The bar must not cover the picture of the event header, which lies behind it.
+            #if os(Android)
+            // Always, or the bar covers the picture while the header still fades out. The messages end below the bar.
+            .toolbarBackground(.hidden, for: .navigationBar)
+            #else
+            .toolbarBackground(event == nil ? .automatic : .hidden, for: .navigationBar)
+            #endif
             .navigationTitle(Self.barTitle(chat))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -37,15 +53,41 @@ struct ChatView: View {
         // The keyboard must make the list smaller, or it covers the newest messages.
         VStack(spacing: 0) {
             messages
-                .overlay(alignment: .bottom) { completions }
+                .overlay(alignment: .bottom) { completions.padding(.top, topInset) }
             composer
         }
+        .overlay(alignment: .top) { eventHeader }
         #else
         // For the reason of the stack, see "the keyboard closes when a list gets its first row" in `learnings.md`.
         ZStack { messages }
-            .overlay(alignment: .bottom) { completions }
+            .overlay(alignment: .bottom) { completions.padding(.top, topInset) }
             .chatBar { composer }
+            .overlay(alignment: .top) { eventHeader }
         #endif
+    }
+
+    /// How much of the messages the event covers.
+    private var topInset: CGFloat { max(0, headerHeight - barHeight) }
+
+    private var event: Event? { chat.artistSlug.flatMap(events.event) }
+
+    /// Lies over the messages. As an inset of the safe area, it would move them when it comes and goes.
+    private var eventHeader: some View {
+        ZStack(alignment: .top) {
+            if let event, barHeight > 0 {
+                EventHeader(event: event, barHeight: barHeight)
+                    .transition(.opacity.combined(with: .offset(y: -24)))
+                    .id("event")
+            }
+        }
+        // A chat opens with its header in place.
+        .animation(isMeasured ? .snappy(duration: 0.35) : nil, value: event)
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) {
+            headerHeight = $0
+            if $0 > 0 { isMeasured = true }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(edges: .top)
     }
 
     private var composer: some View {
@@ -61,10 +103,12 @@ struct ChatView: View {
     }
 
     @ViewBuilder private var messages: some View {
-        if chat.hasHistory, !chat.messages.isEmpty {
+        if !isMeasured {
+            Color.clear
+        } else if chat.hasHistory, !chat.messages.isEmpty {
             MessageList(
-                chat: chat, openPhoto: { photo = PhotoItem(url: $0) }, openProfile: { open(.profile(pid: $0)) },
-                openPost: { open(.post($0)) })
+                chat: chat, topInset: topInset, openPhoto: { photo = PhotoItem(url: $0) },
+                openProfile: { open(.profile(pid: $0)) }, openPost: { open(.post($0)) })
         } else {
             VStack(spacing: 12) {
                 if let problem, !chat.hasHistory {
@@ -133,6 +177,9 @@ struct PhotoItem: Identifiable {
 /// The name of the chat, with the presence of its people under it.
 struct ChatTitle: View {
     @Environment(ChatSession.self) private var chats
+    #if os(Android)
+    @Environment(\.windowWidth) private var windowWidth
+    #endif
     let chat: Chat
 
     var body: some View {
@@ -148,6 +195,10 @@ struct ChatTitle: View {
         }
         .lineLimit(1)
         .titleGlass()
+        #if os(Android)
+        // Without this, a long name runs under the avatar.
+        .frame(maxWidth: windowWidth - 136, alignment: .leading)
+        #endif
     }
 
     private static var alignment: HorizontalAlignment {

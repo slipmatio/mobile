@@ -54,7 +54,7 @@ extension View {
     func themedScreen() -> some View {
         let screen = background(Theme.background.ignoresSafeArea())
         #if os(Android)
-        return screen.toolbarBackground(Theme.background, for: .navigationBar, .tabBar)
+        return screen.tint(Theme.accent).toolbarBackground(Theme.background, for: .navigationBar, .tabBar)
         #else
         // A background would hide the glass of the bars.
         return screen

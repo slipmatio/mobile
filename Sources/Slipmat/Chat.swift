@@ -5,6 +5,7 @@ import SkipFuse
 /// A row of the chat list as the API sends it.
 struct ChatSummary: Decodable {
     struct Artist: Decodable {
+        let slug: String
         let photoUrl: String?
     }
 
@@ -60,6 +61,8 @@ struct DraftPhoto: Identifiable {
     let personPID: String?
     private(set) var name = "" { didSet { save() } }
     private(set) var photoURL: URL? { didSet { save() } }
+    /// The artist whose events the chat shows. The chat of an artist's crew has none.
+    private(set) var artistSlug: String?
     var isMuted = false { didSet { save() } }
     private(set) var messages: [ChatMessage] = [] { didSet { store.save(messages, replacing: oldValue, in: slug) } }
     private(set) var readState: ReadState? { didSet { save() } }
@@ -141,6 +144,7 @@ struct DraftPhoto: Identifiable {
     func update(_ summary: ChatSummary, readState: ReadState?) {
         name = summary.dmOtherUser?.nick ?? summary.name
         photoURL = (summary.dmOtherUser?.photoUrl ?? summary.artist?.photoUrl).flatMap { URL(string: $0) }
+        artistSlug = summary.flavor == "artist" ? summary.artist?.slug : nil
         isMuted = summary.notificationsMuted ?? false
         self.readState = readState
         if let last = summary.lastMessage {

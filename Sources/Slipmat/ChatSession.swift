@@ -10,6 +10,7 @@ import SwiftUI
 /// All chats of the user, kept up to date over one WebSocket that reconnects when it drops.
 @MainActor @Observable final class ChatSession {
     let account: Account
+    let events: EventStore
     private(set) var isConnected = false
     private(set) var pinnedSlugs: [String] = [] { didSet { store.save(pins: pinnedSlugs) } }
     private(set) var onlinePIDs: Set<String> = []
@@ -33,6 +34,7 @@ import SwiftUI
     init(api: API, account: Account, store: Store) {
         self.api = api
         self.account = account
+        events = EventStore(api: api)
         self.store = store
     }
 
@@ -362,6 +364,8 @@ import SwiftUI
         chats = loaded
         pinnedSlugs = reply.pinnedChannelSlugs ?? []
         loadCount += 1
+        // The app can have missed an `event.status`, and a new channel can bring another artist.
+        events.refresh()
     }
 
     private func handle(_ frame: URLSessionWebSocketTask.Message) async throws {
@@ -407,6 +411,12 @@ import SwiftUI
             }
         case "chat.channel_added", "chat.channel_removed", "chat.refresh":
             try await load()
+        case "event.status":
+            struct Update: Decodable {
+                let payload: Event
+            }
+            let update: Update = try API.decode(value.json)
+            events.receive(update.payload)
         case "chat.command_response":
             let answer: CommandAnswer = try API.decode(value.json)
             guard asked[answer.command]?.isEmpty == false else { return }

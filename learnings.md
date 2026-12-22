@@ -196,9 +196,9 @@ gets the large photo and scales it down badly. Show no larger copy, or give it a
 
 ## iOS: a button does nothing
 
-A picture near it can take the touch. `clipped` hides the part of a view that is outside its frame,
-but that part still takes touches. Use `allowsHitTesting(false)` on a picture that is larger than its
-frame.
+A picture near it can take the touch, and also stop a list from scrolling. `clipped` and `clipShape`
+hide the part of a view that is outside its frame, but that part still takes touches. Use
+`allowsHitTesting(false)` on a picture that is larger than its frame.
 
 ## iOS: the keyboard closes when a list gets its first row
 
@@ -232,6 +232,15 @@ geometry, only for changes.
 `SkipSQLPlus` and pass `configuration: .plus`. It compiles its own SQLite, so the first Gradle build
 installs the NDK and CMake and takes several minutes.
 
+## The messages move when something appears above the list
+
+An inset of the safe area or a changed `contentMargins` moves all rows. Lay the new view over the
+list, and add its height as padding to the first row, which is usually off screen. On iOS, first set
+the scroll anchor for size changes to `.bottom`, and change the padding in a later update.
+
+A changed inset also loses the place where the list opens. Measure the view before you make the
+list.
+
 ## iOS: a list with `defaultScrollAnchor(.bottom)` opens above the end
 
 While a `LazyVStack` opens, its height is an estimate, and the bars change the insets later. SwiftUI
@@ -247,6 +256,12 @@ first row, so `onAppear` runs there.
 Skip animates the children of a stack only if all of them have an ID, so add `.id` after
 `.transition`. The stack then also resizes with a delay: a child that gets smaller stays at the old
 place for 0.3 seconds. Give the child a frame that keeps its size, such as `maxHeight: .infinity`.
+
+## Android: a part of a view disappears while it fades
+
+Android draws a view with an opacity below 1 into a layer of the size of its frame, and cuts off the
+rest. A background with `ignoresSafeArea` is outside the frame. Make the frame itself large enough:
+put `ignoresSafeArea` on the container, and add the height of the bars as padding.
 
 ## Android: "passing non-escaping parameter 'p_1' to function expecting an '@escaping' closure"
 
@@ -266,3 +281,10 @@ the field again. Put the `if` in a stack of its own, which is always there.
 
 `UIApplication.shared.androidActivity` comes from SkipUI. Add `import SwiftUI` to the file with the
 `#if SKIP` block.
+
+## Android: SwiftUI layouts and modifiers that Skip does not have
+
+`AnyLayout`, `accessibilityHint`, `phaseAnimator`, `contentTransition` and a `Picker` in a `Menu` do
+not compile or do not work. Use `if` with two stacks in place of `AnyLayout`, and buttons in the
+`Menu`. A change of the colors of a gradient does not animate: put two gradients on each other and
+change their opacity.

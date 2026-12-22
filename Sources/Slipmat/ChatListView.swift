@@ -62,6 +62,10 @@ struct ChatListView: View {
                     }
                 }
         }
+        #if os(Android)
+        // For the back arrow, which is also on the colors of a live event. The screens set their own tint.
+        .tint(.white)
+        #endif
         // The user can leave the open chat, here or on another device.
         .onChange(of: chats.loadCount) { path.removeAll { $0.chat.map { chats.chat($0.slug) == nil } == true } }
         .alert("Could not save the change", isPresented: hasProblem) {

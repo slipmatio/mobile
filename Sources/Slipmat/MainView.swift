@@ -27,10 +27,19 @@ struct MainView: View {
         }
         .tint(Theme.accent)
         .environment(chats)
+        .environment(chats.events)
         .environment(\.windowWidth, width)
         // Android cuts a long text without an ellipsis if this is not set.
         .truncationMode(.tail)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+        .alert("Could not save your RSVP", isPresented: hasRSVPProblem) {
+            Button("OK") {}
+        } message: {
+            Text(chats.events.rsvpProblem ?? "")
+        }
+        .task(id: scenePhase == .background) {
+            if scenePhase != .background { await chats.events.run() }
+        }
         // The system closes sockets in the background, so reconnect at once when the app returns.
         .task(id: scenePhase == .background) {
             guard scenePhase != .background else { return }
@@ -40,6 +49,10 @@ struct MainView: View {
                 session.expire(error)
             } catch {}
         }
+    }
+
+    private var hasRSVPProblem: Binding<Bool> {
+        Binding(get: { chats.events.rsvpProblem != nil }, set: { if !$0 { chats.events.rsvpProblem = nil } })
     }
 }
 
