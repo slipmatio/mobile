@@ -29,12 +29,12 @@ struct ChatListView: View {
         let found = all.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
         List {
             ForEach(found) { chat in
+                let isPinned = chats.pinnedSlugs.contains(chat.slug)
                 link(to: chat)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                     .listRowBackground(Theme.background)
                     .listRowSeparator(.hidden, edges: .top)
                     .swipeActions(edge: .leading) {
-                        let isPinned = chats.pinnedSlugs.contains(chat.slug)
                         Button {
                             change { try await chats.togglePin(chat) }
                         } label: {
@@ -52,6 +52,11 @@ struct ChatListView: View {
                         }
                         .tint(Theme.quietBadge)
                     }
+                    // A search can leave out pinned chats, and then the rows do not show their order.
+                    .moveDisabled(!isPinned || !search.isEmpty)
+            }
+            .onMove { source, target in
+                change { try await chats.movePins(from: source, to: target) }
             }
         }
         .listStyle(.plain)
@@ -77,11 +82,14 @@ struct ChatListView: View {
             ChatRow(chat: chat)
         }
         #else
-        NavigationLink(value: chat.slug) {
-            ChatRow(chat: chat)
-        }
-        .navigationLinkIndicatorVisibility(.hidden)
-        .listRowSeparatorTint(Theme.line)
+        // Without `AnyView`, the list draws the move of a dropped row twice.
+        AnyView(
+            NavigationLink(value: chat.slug) {
+                ChatRow(chat: chat)
+            }
+            .navigationLinkIndicatorVisibility(.hidden)
+            .listRowSeparatorTint(Theme.line)
+        )
         #endif
     }
 

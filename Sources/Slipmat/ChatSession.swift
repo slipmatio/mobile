@@ -5,6 +5,7 @@ import FoundationNetworking
 import MessagePack
 import Observation
 import SkipFuse
+import SwiftUI
 
 /// All chats of the user, kept up to date over one WebSocket that reconnects when it drops.
 @MainActor @Observable final class ChatSession {
@@ -79,16 +80,26 @@ import SkipFuse
         chat.show(history: history.filter { !ignoredPIDs.contains($0.pid) })
     }
 
-    /// Shows the change at once, and takes it back if the server refuses it.
     func togglePin(_ chat: Chat) async throws {
+        let isPinned = pinnedSlugs.contains(chat.slug)
+        try await savePins(isPinned ? pinnedSlugs.filter { $0 != chat.slug } : [chat.slug] + pinnedSlugs)
+    }
+
+    /// Moves pinned chats within `sortedChats`. A target below the pinned chats puts them last among the pinned ones.
+    func movePins(from source: IndexSet, to target: Int) async throws {
+        var listed = pinnedSlugs.filter { chat($0) != nil }
+        // The user can pin a chat in another app that this list leaves out, and it must stay pinned.
+        let unlisted = pinnedSlugs.filter { chat($0) == nil }
+        listed.move(fromOffsets: source, toOffset: min(target, listed.count))
+        try await savePins(listed + unlisted)
+    }
+
+    /// Shows the change at once, and takes it back if the server refuses it.
+    private func savePins(_ slugs: [String]) async throws {
         let previous = pinnedSlugs
-        if previous.contains(chat.slug) {
-            pinnedSlugs.removeAll { $0 == chat.slug }
-        } else {
-            pinnedSlugs.insert(chat.slug, at: 0)
-        }
+        pinnedSlugs = slugs
         do {
-            _ = try await api.put("chat/pinned-channels/", ["channelSlugs": pinnedSlugs])
+            _ = try await api.put("chat/pinned-channels/", ["channelSlugs": slugs])
         } catch {
             pinnedSlugs = previous
             throw error

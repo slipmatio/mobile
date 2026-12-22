@@ -57,7 +57,15 @@ rm -rf ".build/Darwin/DerivedData/Build/Intermediates.noindex/ArchiveIntermediat
 
 A debug API server with a private CA needs that CA in the emulator's system store. Swift networking
 ignores CAs that the user installs in Android settings. Use a `google_apis` image, because
-`adb root` does not work on a Play Store image. The change is lost at reboot:
+`adb root` does not work on a Play Store image. The change is lost at reboot.
+
+First make sure that you have the correct CA. This must print `Verify return code: 0 (ok)`:
+
+```bash
+openssl s_client -connect <host>:443 -CAfile root.crt < /dev/null
+```
+
+Then install it:
 
 ```bash
 adb root
@@ -107,6 +115,33 @@ Use a `Button` that appends to the path of the `NavigationStack`.
 
 Skip shows an SVG image in `tabItem` at the wrong size. Make the image resizable, with a frame of 16
 points: Skip then scales it by 1.5. On iOS, the icon must stay a plain image.
+
+## iOS: a dropped list row moves twice on the screen
+
+Seen on iOS 27.0 with `onMove`. The data is correct, but the list shows the move applied two times
+until the app restarts. The cause is unknown. Wrap the row in `AnyView`. A condition around the row
+also works. These do not help: a stack around the row, or the list without `.animation`,
+`.swipeActions`, `.moveDisabled` or `.overlay`.
+
+## A SwiftUI bug does not show in a small test app
+
+Test in the real view. Put all variants of it in one build, and choose one with a launch argument:
+`xcrun simctl launch <UDID> io.slipmat.mobile -v A` sets the `UserDefaults` key `v` to `A`. Give
+each variant its own `List`, because a `switch` around a row can hide the bug.
+
+## A scripted drag does not move the list row
+
+- iOS: use `axe drag` with `--hold 0.8 --duration 1`, about 4 seconds after the app starts.
+- Android: `adb shell input draganddrop` scrolls the list. Send `input motionevent DOWN`, wait 0.9
+  seconds, then send `MOVE` events in steps of 8 px. Steps of 28 px also scroll the list.
+
+To compare the rows before and after, read them as text with `axe describe-ui` or
+`adb exec-out uiautomator dump /dev/tty`.
+
+## Android: a row that moves to the top of a list is not visible
+
+The list keeps the first visible row in place, so the new first row is above the screen until the
+user scrolls up. In a test, scroll to the top before you read the rows.
 
 ## Crash in `_swift_reportExclusivityConflict`
 
