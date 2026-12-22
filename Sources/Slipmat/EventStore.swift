@@ -12,11 +12,15 @@ import SkipFuse
     private(set) var savingIDs: Set<String> = []
     /// Why the last RSVP was not saved. Here, because an event that is gone takes its button with it.
     var rsvpProblem: String?
+    /// Why the events on screen are not up to date.
+    private(set) var problem: String?
+    /// Both lists have come at least once.
+    private(set) var isLoaded = false
     /// Moves with each refresh, so that times in words stay correct.
     private(set) var now = Date.now
 
     private let api: API
-    @ObservationIgnored private var isLoading = false
+    @ObservationIgnored private var loading: Task<Void, Never>?
     /// Grows when a response that is on its way becomes too old to show.
     @ObservationIgnored private var revision = 0
     /// What the socket told in the last minute, by event ID. The live list that the API sends can be 30 seconds old.
@@ -35,42 +39,60 @@ import SkipFuse
     /// Runs until the calling task is cancelled.
     func run() async {
         while !Task.isCancelled {
-            refresh()
-            try? await Task.sleep(for: .seconds(60))
+            await refresh().value
+            try? await Task.sleep(for: .seconds(problem == nil ? 60 : 15))
         }
     }
 
-    func refresh() {
+    @discardableResult func refresh() -> Task<Void, Never> {
         revision += 1
         // The refresh that is running then loads again.
-        guard !isLoading else { return }
-        isLoading = true
-        Task {
+        if let loading { return loading }
+        let task = Task {
             var loaded = 0
+            var newProblem: String?
             while loaded != revision {
                 loaded = revision
                 now = .now
                 async let newLive = load("live/")
                 async let newUpcoming = load("upcoming/personalized/")
-                if let newLive = await newLive { live = applyingChanges(to: newLive) }
+                let results = await (live: newLive, upcoming: newUpcoming)
+                if case .success(let events) = results.live { live = applyingChanges(to: events) }
                 // An older list would undo an RSVP.
-                if let newUpcoming = await newUpcoming, loaded == revision, savingIDs.isEmpty { upcoming = newUpcoming }
+                if case .success(let events) = results.upcoming, loaded == revision, savingIDs.isEmpty { upcoming = events }
+                newProblem = Self.problem(live: results.live, upcoming: results.upcoming)
             }
-            isLoading = false
+            problem = newProblem
+            if newProblem == nil { isLoaded = true }
+            loading = nil
+        }
+        loading = task
+        return task
+    }
+
+    private func load(_ list: String) async -> Result<[Event], Error> {
+        do {
+            return .success(try await API.decode(api.get("public/events/\(list)")))
+        } catch {
+            Log.error("Could not load the events: \(error)")
+            return .failure(error)
         }
     }
 
-    private func load(_ list: String) async -> [Event]? {
-        do {
-            return try await API.decode(api.get("public/events/\(list)"))
-        } catch {
-            Log.error("Could not load the events: \(error)")
-            return nil
+    private static func problem(live: Result<[Event], Error>, upcoming: Result<[Event], Error>) -> String? {
+        switch (live, upcoming) {
+        case (.success, .success): nil
+        case (.failure(let error), .failure): error.localizedDescription
+        case (.failure(let error), _): "Could not refresh live events. \(error.localizedDescription)"
+        case (_, .failure(let error)): "Could not refresh upcoming events. \(error.localizedDescription)"
         }
     }
 
     /// Takes an event from the socket, which tells each change of its status at once.
     func receive(_ event: Event) {
+        var event = event
+        // The socket does not tell this.
+        event.ticketPrice = (live + upcoming).first { $0.id == event.id }?.ticketPrice
         changes[event.id] = (event, .now)
         if !event.isOnAir, let next = upcoming.first(where: { $0.artist.slug == event.artist.slug && $0.isOnAir }) {
             // It warmed up beside the event that has now ended, and the live list can lack it for a while.
@@ -117,6 +139,10 @@ import SkipFuse
 
     private func setAnswer(_ rsvp: RSVP?, to id: String) {
         guard let index = upcoming.firstIndex(where: { $0.id == id }) else { return }
-        upcoming[index].interest = Event.Interest(myStatus: rsvp)
+        var interest = upcoming[index].interest ?? Event.Interest(goingCount: 0)
+        if interest.myStatus == .going { interest.goingCount -= 1 }
+        if rsvp == .going { interest.goingCount += 1 }
+        interest.myStatus = rsvp
+        upcoming[index].interest = interest
     }
 }

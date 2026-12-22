@@ -312,7 +312,7 @@ struct MessageBubble: View {
     }
 }
 
-private extension View {
+extension View {
     /// The shape of the view while its context menu is open.
     @ViewBuilder func menuPreviewShape(_ shape: some Shape) -> some View {
         #if os(iOS)

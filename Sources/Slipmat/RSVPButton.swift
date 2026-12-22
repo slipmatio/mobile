@@ -7,6 +7,9 @@ struct RSVPButton: View {
     let font: Font
     /// Fills the width.
     var isWide = false
+    /// For a list, where many bright buttons would hide the events.
+    var isQuiet = false
+    var minHeight: CGFloat = 36
     @ScaledMetric private var textScale: CGFloat = 1
 
     var body: some View {
@@ -24,19 +27,21 @@ struct RSVPButton: View {
                     .opacity(0.6)
             }
             .foregroundStyle(answer?.color ?? .white)
-            .eventButton(isWide: isWide, color: answer.map { $0.color.opacity(0.2) } ?? Theme.accent)
+            .eventButton(
+                isWide: isWide,
+                color: answer.map { $0.color.opacity(0.2) } ?? (isQuiet ? Color.white.opacity(0.1) : Theme.accent),
+                minHeight: minHeight)
         }
         .buttonStyle(.plain)
         #if os(Android)
         .composeModifier { MenuStyleModifier(hex: Theme.panelHex) }
         #endif
         .disabled(events.savingIDs.contains(event.id))
-        .accessibilityLabel(answer.map { "RSVP: \($0.label)" } ?? "RSVP")
+        .accessibilityLabel("RSVP for \(event.title)\(answer.map { ": \($0.label)" } ?? "")")
         .sensoryFeedback(.selection, trigger: answer)
     }
 
-    /// Not more than the fonts of the event header.
-    private var symbolScale: CGFloat { min(textScale, EventHeader.maxTextScale) }
+    private var symbolScale: CGFloat { min(textScale, Font.maxEventTextScale) }
 
     private var answer: RSVP? { event.interest?.myStatus }
 

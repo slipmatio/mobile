@@ -19,7 +19,7 @@ Pre-alpha.
   - [x] Artist chat header
   - [x] Post as Artist/User for artist channels
 - [ ] Events
-  - [ ] Upcoming / live event list
+  - [x] Upcoming / live event list
   - [ ] Song requests
     - [ ] Browse / search songs
     - [ ] Request a song

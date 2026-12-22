@@ -161,6 +161,19 @@ To compare the rows before and after, read them as text with `axe describe-ui` o
 The list keeps the first visible row in place, so the new first row is above the screen until the
 user scrolls up. In a test, scroll to the top before you read the rows.
 
+If the rows that change are the first ones, put a row of 1 point with a fixed ID above them. The
+list then stays at the top.
+
+## The visible rows jump when a row above them comes or goes
+
+A `ScrollView` on iOS does not keep its place, also not with `scrollPosition(id:)`. A `List` does,
+on both systems.
+
+## Android: a list is empty for a moment when a row takes the place of another
+
+Skip removes the old row at once and fades in the new one. Give both the same ID, so that the row
+stays and only its content changes.
+
 ## Crash in `_swift_reportExclusivityConflict`
 
 `state?.count = count + 1` crashes if `count` reads the same `@Observable` property. Change a local
@@ -296,3 +309,17 @@ the field again. Put the `if` in a stack of its own, which is always there.
 not compile or do not work. Use `if` with two stacks in place of `AnyLayout`, and buttons in the
 `Menu`. A change of the colors of a gradient does not animate: put two gradients on each other and
 change their opacity.
+
+## Android: a view has a second copy of itself behind it
+
+Skip's `shadow` draws the whole view again as the shadow, with its text and photos. Put the shadow
+on a plain shape in the `background`.
+
+## Android: "Private views cannot be bridged to Android"
+
+A `View` struct cannot be `private`. A private property or function that returns a view can.
+
+## iOS: parts of a repeating animation drift away
+
+A view that moves while a `repeatForever` animation starts inside it repeats that move too. Add
+`geometryGroup()` to the animated view.

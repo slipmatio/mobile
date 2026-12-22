@@ -14,8 +14,9 @@ struct MainView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            PlaceholderView(title: "Events", symbol: "waveform")
+            EventsView()
                 .tabItem { SymbolLabel("Events", symbol: "waveform") }
+                .badge(chats.events.live.count)
                 .tag(Tab.events)
             ChatListView()
                 .tabItem { SymbolLabel("Chat", symbol: "bubble.left.fill") }
@@ -39,6 +40,9 @@ struct MainView: View {
         }
         .task(id: scenePhase == .background) {
             if scenePhase != .background { await chats.events.run() }
+        }
+        .onChange(of: tab) {
+            if tab == .events { chats.events.refresh() }
         }
         // The system closes sockets in the background, so reconnect at once when the app returns.
         .task(id: scenePhase == .background) {

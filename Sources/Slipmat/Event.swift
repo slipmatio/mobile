@@ -10,7 +10,10 @@ struct Event: Decodable, Identifiable, Equatable {
     struct Interest: Decodable, Equatable {
         /// The answer of the user.
         var myStatus: RSVP?
+        var goingCount: Int
     }
+
+    struct Price: Decodable, Equatable {}
 
     let id: String
     let title: String
@@ -22,7 +25,10 @@ struct Event: Decodable, Identifiable, Equatable {
     let photoUrl: String?
     /// A path on the website.
     let absoluteUrl: String
+    let tags: [String]
     let artist: Artist
+    /// Only if listeners need a ticket.
+    var ticketPrice: Price?
     var interest: Interest?
 
     var photo: URL? { URL(web: photoUrl) }
@@ -43,6 +49,16 @@ enum RSVP: String, Codable, CaseIterable {
     case notGoing = "not_going"
 }
 
+extension Event {
+    /// What else listeners want to know.
+    var details: [String] {
+        var details = ticketPrice == nil ? [] : ["Ticket required"]
+        // The live list of the API does not have the count.
+        if !isOnAir, let count = interest?.goingCount, count > 0 { details.append("\(count) going") }
+        return details + tags
+    }
+}
+
 /// Times in words.
 extension Event {
     /// How long the event has been on air. In warmup, when it starts.
@@ -57,10 +73,14 @@ extension Event {
 
     func startsAt(_ now: Date) -> String {
         guard let scheduledTime else { return "" }
-        let calendar = Calendar.current
         let minutes = Int((scheduledTime.timeIntervalSince(now) / 60).rounded(.up))
         if minutes < 1 { return "Starting soon" }
-        if minutes < 60 { return "Starts in \(minutes) min" }
+        return minutes < 60 ? "Starts in \(minutes) min" : dayAndTime(now)
+    }
+
+    func dayAndTime(_ now: Date) -> String {
+        guard let scheduledTime else { return "" }
+        let calendar = Calendar.current
         let days = calendar.dateComponents(
             [.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: scheduledTime)).day ?? 0
         let day = switch days {
