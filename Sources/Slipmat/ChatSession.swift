@@ -12,6 +12,7 @@ import SwiftUI
     private(set) var account: Account
     let events: EventStore
     let requests: RequestStore
+    let notificationSettings: NotificationSettings
     private(set) var isConnected = false
     private(set) var pinnedSlugs: [String] = [] { didSet { store.save(pins: pinnedSlugs) } }
     private(set) var onlinePIDs: Set<String> = []
@@ -40,6 +41,7 @@ import SwiftUI
         self.account = account
         events = EventStore(api: api)
         requests = RequestStore(api: api, pid: account.pid)
+        notificationSettings = NotificationSettings(api: api)
         self.store = store
         requests.send = { [weak self] frame in
             guard let socket = self?.socket else { return }
@@ -406,6 +408,8 @@ import SwiftUI
         loadCount += 1
         // The app can have missed an `event.status`, and a new channel can bring another artist.
         events.refresh()
+        // It can also have missed a `notification.settings_update`.
+        Task { await notificationSettings.load() }
     }
 
     private func handle(_ frame: URLSessionWebSocketTask.Message) async throws {
@@ -457,6 +461,8 @@ import SwiftUI
             }
             let update: Update = try API.decode(value.json)
             events.receive(update.payload)
+        case "notification.settings_update":
+            try notificationSettings.receive(value.json)
         case let event where event.hasPrefix("songrequest."):
             try requests.receive(event, value.json)
         case "chat.command_response":

@@ -113,6 +113,7 @@ final class Store: @unchecked Sendable {
                 try db.exec(sql: "CREATE TABLE memberships (artist_slug TEXT PRIMARY KEY, post_as_artist INTEGER NOT NULL)")
                 try db.exec(sql: "CREATE TABLE own_names (pid TEXT, artist_slug TEXT, PRIMARY KEY (pid, artist_slug))")
             },
+            { db in try db.exec(sql: "ALTER TABLE memberships ADD COLUMN manage_events INTEGER NOT NULL DEFAULT 0") },
         ])
         return db
     }
@@ -146,8 +147,11 @@ final class Store: @unchecked Sendable {
 extension Store {
     func account() async -> Account? {
         await read { db in
-            let memberships = try db.selectAll(sql: "SELECT artist_slug, post_as_artist FROM memberships").map {
-                Account.Membership(artistSlug: $0[0].textValue!, postAsArtist: $0[1].int == 1)
+            let memberships = try db.selectAll(
+                sql: "SELECT artist_slug, post_as_artist, manage_events FROM memberships"
+            ).map {
+                Account.Membership(
+                    artistSlug: $0[0].textValue!, postAsArtist: $0[1].int == 1, manageEvents: $0[2].int == 1)
             }
             return try db.selectAll(sql: "SELECT pid, username, photo_url FROM account").first.map {
                 Account(
@@ -172,7 +176,10 @@ extension Store {
         for table in ["account", "memberships"] { try db.exec(sql: "DELETE FROM \(table)") }
         try db.insert("account", [.text(account.pid), .text(account.username), SQLValue(account.photoUrl)])
         for membership in account.memberships {
-            try db.insert("memberships", [.text(membership.artistSlug), .long(membership.postAsArtist ? 1 : 0)])
+            try db.insert("memberships", [
+                .text(membership.artistSlug), .long(membership.postAsArtist ? 1 : 0),
+                .long(membership.manageEvents ? 1 : 0),
+            ])
         }
     }
 

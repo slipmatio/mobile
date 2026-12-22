@@ -8,6 +8,7 @@ enum ChatScreen: Hashable, Identifiable {
     case channelInfo(Chat)
     case profile(pid: String)
     case post(ChatMessage, in: Chat)
+    case settings
 
     var id: String {
         switch self {
@@ -15,13 +16,14 @@ enum ChatScreen: Hashable, Identifiable {
         case .channelInfo(let chat): "info/\(chat.id)"
         case .profile(let pid): "profile/\(pid)"
         case .post(let message, _): "post/\(message.id)"
+        case .settings: "settings"
         }
     }
 
     var chat: Chat? {
         switch self {
         case .chat(let chat), .channelInfo(let chat): chat
-        case .profile, .post: nil
+        case .profile, .post, .settings: nil
         }
     }
 
@@ -61,6 +63,8 @@ struct ChatListView: View {
                         ProfileView(pid: pid, isFromDirectChat: isFromDirectChat, open: open)
                     case .post(let message, let chat):
                         PostView(message: message, chat: chat)
+                    case .settings:
+                        SettingsView()
                     }
                 }
         }
@@ -176,6 +180,7 @@ struct ChatListView: View {
 
     private var accountMenu: some View {
         Menu {
+            Button("Settings") { open(.settings) }
             Button("Sign out") {
                 Task { await session.signOut() }
             }

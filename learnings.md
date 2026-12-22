@@ -358,6 +358,11 @@ The touch is too short. Use `axe touch --down --up --delay 0.15`.
   With the action `com.google.firebase.messaging.NEW_TOKEN` and `--es token <token>`, the app gets a
   new token. `am startservice` does nothing, because the service ignores the intent.
 
+## iOS simulator: `openNotificationSettingsURLString` opens the wrong page of the Settings app
+
+The Settings app of the simulator has no list of notifications, so it stays on the page
+where it was. The page of the app is in Settings, Apps.
+
 ## iOS: the app crashes when the user taps a notification
 
 `Call must be made on main thread`: the `async` variants of the `UNUserNotificationCenterDelegate`

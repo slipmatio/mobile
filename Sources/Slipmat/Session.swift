@@ -8,6 +8,7 @@ struct Account: Decodable {
     struct Membership: Decodable {
         let artistSlug: String
         let postAsArtist: Bool
+        let manageEvents: Bool
     }
 
     let pid: String

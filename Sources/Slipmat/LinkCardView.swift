@@ -146,9 +146,11 @@ struct LinkCardView: View {
     }
 }
 
-/// A longer text that a person shared.
-struct DocumentCard: View {
-    let post: MarkdownPost
+/// Something in a message that opens on its own: a longer text, or a photo while the user hides images.
+struct AttachmentCard: View {
+    let symbol: String
+    let title: String
+    let detail: String
     let isOwn: Bool
     let width: CGFloat
     let stamp: Stamp?
@@ -158,17 +160,15 @@ struct DocumentCard: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                Symbol("doc.text.fill", size: 22)
+                Symbol(symbol, size: 22)
                     .cardIcon(isOwn: isOwn)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(post.name)
+                    Text(title)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    CardFooter(
-                        text: ["Document", post.length].compactMap { $0 }.joined(separator: " · "),
-                        color: isOwn ? Theme.ownMuted : Theme.muted, stamp: stamp)
+                    CardFooter(text: detail, color: isOwn ? Theme.ownMuted : Theme.muted, stamp: stamp)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

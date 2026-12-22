@@ -2,6 +2,8 @@ import SwiftUI
 
 struct MessageBubble: View {
     @Environment(ChatSession.self) private var chats
+    @AppStorage("showImages") private var showsImages = true
+    @AppStorage("showLinkPreviews") private var showsLinkPreviews = true
     let row: MessageRow.Item
     let chat: Chat
     let showsName: Bool
@@ -12,15 +14,27 @@ struct MessageBubble: View {
     let openPost: () -> Void
 
     var body: some View {
-        let runs = message.visibleRuns
+        let runs = runs
         VStack(alignment: row.isOwn ? .trailing : .leading, spacing: 4) {
             if let emoji = largeEmoji(runs) {
                 largeEmojiBody(emoji)
             } else {
                 let photo = message.photoLayout(width: mediaWidth)
+                let isPhotoAlone = runs.isEmpty && !hasCards && !hasReactions
                 VStack(alignment: .leading, spacing: 0) {
                     if hasName { name.padding(.horizontal, 12).padding(.top, 7) }
-                    if let photo { photoBody(photo, isAlone: runs.isEmpty && !hasCards && !hasReactions) }
+                    if let photo {
+                        if showsImages {
+                            photoBody(photo, isAlone: isPhotoAlone)
+                        } else {
+                            AttachmentCard(
+                                symbol: "photo.on.rectangle", title: "Photo", detail: "Tap to view", isOwn: row.isOwn,
+                                width: mediaWidth, stamp: isPhotoAlone ? stamp : nil, isBelowText: hasName
+                            ) {
+                                openPhoto(photo.url)
+                            }
+                        }
+                    }
                     if !runs.isEmpty || message.isAction { textBody(runs) }
                     if hasCards {
                         cards
@@ -33,12 +47,14 @@ struct MessageBubble: View {
                             .padding(.bottom, 8)
                     }
                 }
-                .frame(width: hasCards ? mediaWidth : photo?.size.width, alignment: .leading)
+                .frame(
+                    width: hasCards || photo != nil && !showsImages ? mediaWidth : photo?.size.width,
+                    alignment: .leading)
                 .background(row.isOwn ? Theme.ownBubble : Theme.bubble)
                 .clipShape(shape)
                 .overlay {
                     // The colors of a cover can be close to those of the background.
-                    if message.cards.contains(where: { $0.style == .music }) {
+                    if linkCards.contains(where: { $0.style == .music }) {
                         shape.stroke(Color.white.opacity(0.1), lineWidth: 1)
                     }
                 }
@@ -50,14 +66,18 @@ struct MessageBubble: View {
 
     private var message: ChatMessage { row.message }
 
+    private var runs: [TextRun] { message.visibleRuns(showsCards: showsLinkPreviews) }
+
+    private var linkCards: [LinkCard] { showsLinkPreviews ? message.cards : [] }
+
     private var hasReactions: Bool { message.reactions?.isEmpty == false }
 
-    private var hasCards: Bool { message.post != nil || !message.cards.isEmpty }
+    private var hasCards: Bool { message.post != nil || !linkCards.isEmpty }
 
     /// Whether the first card fills its whole width, and does not only have an icon.
     private var startsWithPicture: Bool {
         if let post = message.post { return post.isSnippet }
-        guard let card = message.cards.first else { return false }
+        guard let card = linkCards.first else { return false }
         return card.style == .music || card.style != .person && card.image != nil
     }
 
@@ -101,30 +121,32 @@ struct MessageBubble: View {
                 if showsStamp { stamp }
             }
             .padding(.horizontal, 12)
-            .padding(.top, hasName && message.photo == nil ? 1 : 7)
+            .padding(.top, message.photo == nil ? hasName ? 1 : 7 : showsImages ? 7 : 0)
             .padding(.bottom, hasCards ? startsWithPicture ? 9 : 1 : hasReactions ? 5 : 7)
     }
 
     /// The cards fill the bubble from edge to edge. The last one shows the time, unless the reactions do.
     @ViewBuilder private var cards: some View {
         let stamp = hasReactions ? nil : stamp
-        let isBelowText = hasName || !message.visibleRuns.isEmpty
+        let isBelowText = hasName || !runs.isEmpty
         if let post = message.post {
             if post.isSnippet {
                 SnippetCard(
                     message: message, post: post, isOwn: row.isOwn, width: mediaWidth, stamp: stamp, open: openPost)
             } else {
-                DocumentCard(
-                    post: post, isOwn: row.isOwn, width: mediaWidth, stamp: stamp, isBelowText: isBelowText,
-                    open: openPost)
+                AttachmentCard(
+                    symbol: "doc.text.fill", title: post.name,
+                    detail: ["Document", post.length].compactMap { $0 }.joined(separator: " · "), isOwn: row.isOwn,
+                    width: mediaWidth, stamp: stamp, isBelowText: isBelowText, open: openPost)
             }
         }
-        ForEach(message.cards.indices, id: \.self) { index in
-            let card = message.cards[index]
-            let isLast = index == message.cards.count - 1
+        let linkCards = linkCards
+        ForEach(linkCards.indices, id: \.self) { index in
+            let card = linkCards[index]
+            let isLast = index == linkCards.count - 1
             if card.style == .music {
                 MusicCard(
-                    card: card, width: mediaWidth, isCompact: message.cards.count > 1,
+                    card: card, width: mediaWidth, isCompact: linkCards.count > 1,
                     stamp: isLast ? stamp?.colored(.white.opacity(0.62)) : nil)
             } else {
                 LinkCardView(
@@ -253,7 +275,7 @@ struct MessageBubble: View {
     }
 
     /// The time of a large emoji is on the background of the screen, not on a bubble.
-    private var isLargeEmoji: Bool { largeEmoji(message.visibleRuns) != nil }
+    private var isLargeEmoji: Bool { largeEmoji(runs) != nil }
 
     private func largeEmojiBody(_ emoji: String) -> some View {
         VStack(alignment: row.isOwn ? .trailing : .leading, spacing: 2) {

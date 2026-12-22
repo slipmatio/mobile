@@ -121,17 +121,20 @@ extension ChatMessage {
 
     /// The text to show beside the photo and the cards. They replace a link at the start or the end of the text. Other
     /// links become the titles of their cards.
-    var visibleRuns: [TextRun] {
+    /// - Parameter showsCards: Whether the user wants link previews. Without them, only the photo replaces its link.
+    func visibleRuns(showsCards: Bool) -> [TextRun] {
         if post != nil { return [] }
         var runs = runs
-        let titles = linkTitles
+        let titles = linkTitles(isCaption: !showsCards)
+        let photoURL = URL(web: photo?.url)
         func isLink(_ run: TextRun?) -> Bool { run?.url.map { titles[$0] != nil && run?.text == $0.absoluteString } == true }
+        func isReplaced(_ run: TextRun?) -> Bool { isLink(run) && (showsCards || run?.url == photoURL) }
         func isBlank(_ run: TextRun?) -> Bool { run?.text.allSatisfy(\.isWhitespace) == true }
         guard runs.contains(where: isLink) else { return runs }
         // Two links can be parts of one sentence, such as "A and B".
         if runs.filter(isLink).count == 1 || runs.allSatisfy({ isLink($0) || isBlank($0) }) {
-            while isLink(runs.last) || isBlank(runs.last) { runs.removeLast() }
-            while isLink(runs.first) || isBlank(runs.first) { runs.removeFirst() }
+            while isReplaced(runs.last) || isBlank(runs.last) { runs.removeLast() }
+            while isReplaced(runs.first) || isBlank(runs.first) { runs.removeFirst() }
         }
         for index in runs.indices where isLink(runs[index]) { runs[index].text = titles[runs[index].url!]! }
         if let first = runs.first { runs[0].text = String(first.text.drop(while: \.isWhitespace)) }
@@ -139,11 +142,12 @@ extension ChatMessage {
         return runs
     }
 
-    /// The titles of the links that the photo and the cards show.
-    private var linkTitles: [URL: String] {
+    /// The titles of the links of the photo and the cards.
+    /// - Parameter isCaption: Adds the artist to a song, for a title without its card.
+    private func linkTitles(isCaption: Bool) -> [URL: String] {
         var titles: [URL: String] = [:]
         if let url = URL(web: photo?.url) { titles[url] = "Photo" }
-        for card in cards { if let url = card.url { titles[url] = card.title } }
+        for card in cards { if let url = card.url { titles[url] = isCaption ? card.caption : card.title } }
         return titles
     }
 }
