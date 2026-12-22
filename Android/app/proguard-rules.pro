@@ -9,3 +9,5 @@
 -keep class * implements skip.bridge.** { *; }
 -keep class **._ModuleBundleAccessor_* { *; }
 -keep class slipmat.module.** { *; }
+# Compile-time annotations that the encryption library of SkipKeychain refers to
+-dontwarn com.google.errorprone.annotations.**

@@ -1,0 +1,124 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import SkipFuse
+
+struct API: Sendable {
+    let key: String?
+
+    static let site = url("https://slipmat.io", override: "site-url")
+    private static let server = url("https://api.slipmat.io", override: "api-url")
+
+    /// Debug builds use the URL in the `override` text file in `Resources` if it exists. Release builds always use
+    /// production.
+    private static func url(_ production: String, override: String) -> URL {
+        #if DEBUG
+        if let file = Bundle.module.url(forResource: override, withExtension: "txt") {
+            let text = try! String(contentsOf: file, encoding: .utf8)
+            return URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines))!
+        }
+        #endif
+        return URL(string: production)!
+    }
+
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        // The API key must be the only credential, so a session cookie can never hide an invalid key.
+        configuration.httpShouldSetCookies = false
+        return URLSession(configuration: configuration)
+    }()
+
+    func get(_ path: String) async throws -> Data {
+        try await send(request(path))
+    }
+
+    func post(_ path: String, _ body: some Encodable) async throws -> Data {
+        var request = request(path)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONEncoder().encode(body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return try await send(request)
+    }
+
+    func webSocket() -> URLSessionWebSocketTask {
+        var request = request("ws/")
+        var url = URLComponents(url: request.url!, resolvingAgainstBaseURL: true)!
+        url.scheme = "wss"
+        request.url = url.url
+        return Self.session.webSocketTask(with: request)
+    }
+
+    static func decode<Response: Decodable>(_ data: Data) throws -> Response {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let timestamp = try decoder.singleValueContainer().decode(String.self)
+            // Python leaves out the fraction when it is zero.
+            return try (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp))
+                ?? Date.ISO8601FormatStyle().parse(timestamp)
+        }
+        do {
+            return try decoder.decode(Response.self, from: data)
+        } catch {
+            Log.error("Could not decode \(Response.self): \(error)")
+            throw Failure(errorDescription: "Could not read the response from Slipmat.")
+        }
+    }
+
+    private func request(_ path: String) -> URLRequest {
+        var request = URLRequest(url: Self.server.appending(path: path))
+        if let key {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    private func send(_ request: URLRequest) async throws -> Data {
+        var request = request
+        request.timeoutInterval = 15
+        let call = "\(request.httpMethod!) \(request.url!.path)"
+        let start = Date.now
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await Self.session.data(for: request)
+        } catch {
+            try Task.checkCancellation()
+            Log.error("\(call): \(error)")
+            var message = "Could not reach Slipmat. Check your connection and try again."
+            #if DEBUG
+            message += "\n\n\(request.url!.host()!): \(error.localizedDescription)"
+            #endif
+            throw Failure(errorDescription: message)
+        }
+        let status = (response as! HTTPURLResponse).statusCode
+        let result = "\(call): HTTP \(status) in \(Int(Date.now.timeIntervalSince(start) * 1000)) ms"
+        guard 200..<300 ~= status else {
+            Log.error("\(result)\n\(String(decoding: data.prefix(1000), as: UTF8.self))")
+            let body = try? JSONDecoder().decode(ErrorBody.self, from: data)
+            throw APIError(status: status, message: body?.message ?? body?.detail)
+        }
+        Log.info(result)
+        return data
+    }
+
+    private struct ErrorBody: Decodable {
+        let message: String?
+        let detail: String?
+    }
+}
+
+/// An error whose cause is in the log and whose text is for the user.
+struct Failure: LocalizedError {
+    let errorDescription: String?
+}
+
+/// A refusal from the server.
+struct APIError: LocalizedError {
+    let status: Int
+    let message: String?
+
+    var errorDescription: String? {
+        status == 401 ? "Your session has expired. Sign in again." : message ?? "Slipmat is unavailable (\(status)). Please try again."
+    }
+}

@@ -6,17 +6,13 @@ import SwiftUI
 let logger: Logger = Logger(subsystem: "io.slipmat.mobile", category: "Slipmat")
 
 /// The shared top-level view for the app, loaded from the platform-specific App delegates below.
-///
-/// The default implementation merely loads the `ContentView` for the app and logs a message.
 /* SKIP @bridge */public struct SlipmatRootView : View {
     /* SKIP @bridge */public init() {
     }
 
     public var body: some View {
         ContentView()
-            .task {
-                logger.info("Skip app logs are viewable in the Xcode console for iOS; Android logs can be viewed in Studio or using adb logcat")
-            }
+            .preferredColorScheme(.dark)
     }
 }
 

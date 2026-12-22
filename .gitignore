@@ -13,7 +13,7 @@ local.properties
 .android/
 .kotlin/
 Android/app/keystore.jks
-Android/app/keystore.properties
+.env
 
 xcodebuild*.log
 
@@ -78,3 +78,7 @@ Carthage/Build/
 AGENTS.local.md
 local/
 data/
+
+# Server URLs for debug builds
+api-url.txt
+site-url.txt

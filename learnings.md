@@ -52,3 +52,48 @@ rm -rf ".build/Darwin/DerivedData/Build/Intermediates.noindex/ArchiveIntermediat
 - `PRODUCT_NAME` in `Skip.env` must match the Swift module name.
 - The bundle ID `io.slipmat.mobile` is the same as in the old iOS app, so installing one replaces
   the other.
+
+## Android: "SSL certificate problem: unable to get local issuer certificate"
+
+A debug API server with a private CA needs that CA in the emulator's system store. Swift networking
+ignores CAs that the user installs in Android settings. Use a `google_apis` image, because
+`adb root` does not work on a Play Store image. The change is lost at reboot:
+
+```bash
+adb root
+adb push root.crt /data/local/tmp/$(openssl x509 -subject_hash -noout -in root.crt).0
+cat > ca.sh <<'EOF'
+CERTS=/apex/com.android.conscrypt/cacerts
+mkdir -p /data/local/tmp/ca && cp $CERTS/* /data/local/tmp/*.0 /data/local/tmp/ca/
+mount -t tmpfs tmpfs $CERTS
+cp /data/local/tmp/ca/* $CERTS/
+chmod 755 $CERTS && chmod 644 $CERTS/*
+chcon -R u:object_r:system_security_cacerts_file:s0 $CERTS
+EOF
+adb push ca.sh /data/local/tmp/
+adb shell 'for p in 1 $(pidof zygote64); do
+  nsenter --mount=/proc/$p/ns/mnt sh /data/local/tmp/ca.sh; done'
+```
+
+Then restart the app.
+
+## Android: only the release build fails, with "Missing class" in `minifyReleaseWithR8`
+
+Debug builds do not shrink code, so they never show this. If the missing class is only an
+annotation, add a `-dontwarn` rule to `Android/app/proguard-rules.pro`.
+
+## Android: `Text(date, style: .time)` is an hour off
+
+Seen with the time zone Europe/Helsinki in winter. Use
+`Text(date.formatted(date: .omitted, time: .shortened))`.
+
+## iOS device build hangs without output
+
+`codesign` waits for a keychain password dialog on the screen of the Mac, and Xcode opens one dialog
+for each framework. Before the build, sign one scratch file with `codesign`: that opens at most one
+dialog. The user must answer it with "Always Allow".
+
+## Android: content runs over the screen edges and ignores its padding
+
+`.frame(maxWidth: 480)` on a narrower screen makes the content 480 wide. Android does not clamp it
+to the screen as iOS does. Use `maxWidth: .infinity` with padding.

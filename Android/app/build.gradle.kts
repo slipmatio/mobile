@@ -56,20 +56,18 @@ android {
         includeInBundle = false
     }
 
-    // default signing configuration tries to load from keystore.properties
-    // see: https://skip.dev/docs/deployment/#export-signing
     signingConfigs {
-        val keystorePropertiesFile = file("keystore.properties")
         create("release") {
-            if (keystorePropertiesFile.isFile) {
-                val keystoreProperties = Properties()
-                keystoreProperties.load(keystorePropertiesFile.inputStream())
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
+            val keystore = file("keystore.jks")
+            if (keystore.isFile) {
+                val env = Properties()
+                file("../../.env").inputStream().use { env.load(it) }
+                storeFile = keystore
+                storePassword = env.getProperty("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = "slipmat"
+                keyPassword = storePassword
             } else {
-                // when there is no keystore.properties file, fall back to signing with debug config
+                // Contributors do not have the release key. Sign with the debug key so that they can build.
                 keyAlias = signingConfigs.getByName("debug").keyAlias
                 keyPassword = signingConfigs.getByName("debug").keyPassword
                 storeFile = signingConfigs.getByName("debug").storeFile
