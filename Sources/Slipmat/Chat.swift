@@ -46,7 +46,7 @@ struct ReadPosition: Decodable {
     let readAt: Date
 }
 
-struct ReadState: Decodable {
+struct ReadState: Decodable, Equatable {
     let membershipId: String
     let readAt: Date
     var unreadCount: Int?
@@ -59,33 +59,67 @@ struct ReadState: Decodable {
     let slug: String
     /// The other person in direct messages, `nil` in a channel.
     let personPID: String?
-    private(set) var name = ""
-    private(set) var photoURL: URL?
-    var isMuted = false
-    private(set) var messages: [ChatMessage] = []
-    private(set) var readState: ReadState?
+    private(set) var name = "" { didSet { save() } }
+    private(set) var photoURL: URL? { didSet { save() } }
+    var isMuted = false { didSet { save() } }
+    private(set) var messages: [ChatMessage] = [] { didSet { store.save(messages, replacing: oldValue, in: slug) } }
+    private(set) var readState: ReadState? { didSet { save() } }
     /// `false` until the first page of history loads. Before that, `messages` can hold only the last message.
-    private(set) var hasHistory = false
+    private(set) var hasHistory = false { didSet { save() } }
+    /// The message after which some can be missing, because the app was offline. The next page of the newest messages
+    /// closes the gap.
+    private(set) var gapID: String? { didSet { save() } }
     /// The oldest message of the loaded history, or `nil` when the history is complete. The view can lack this message,
     /// because the app hides some.
     private(set) var olderCursor: String?
     /// `nil` until the user opens the chat.
     var room: Room?
     /// The text that the user has written but not sent.
-    var draft = ""
+    var draft = "" { didSet { save() } }
 
     /// The messages that have been on screen.
     @ObservationIgnored var seenIDs: Set<String> = []
     @ObservationIgnored var savingRead: Task<Void, Never>?
+    @ObservationIgnored private var saved: ChatRecord
+    private let store: Store
 
     nonisolated var id: String { slug }
     var isDirect: Bool { personPID != nil }
     var unreadCount: Int { readState?.unreadCount ?? 0 }
     var mentionCount: Int { readState?.mentionCount ?? 0 }
 
-    init(_ summary: ChatSummary) {
+    init(_ summary: ChatSummary, store: Store) {
         slug = summary.slug
         personPID = summary.dmOtherUser?.pid
+        self.store = store
+        saved = ChatRecord(slug: slug, personPID: personPID)
+        store.add(saved)
+    }
+
+    init(_ record: ChatRecord, messages: [ChatMessage], store: Store) {
+        slug = record.slug
+        personPID = record.personPID
+        self.store = store
+        saved = record
+        _name = record.name
+        _photoURL = record.photoURL
+        _isMuted = record.isMuted
+        _messages = messages
+        _readState = record.readState
+        _hasHistory = record.hasHistory
+        _gapID = record.gapID
+        _draft = record.draft
+        // The database does not tell whether the server has older messages.
+        olderCursor = record.hasHistory ? messages.first { $0.delivery == nil }?.id : nil
+    }
+
+    private func save() {
+        let record = ChatRecord(
+            slug: slug, personPID: personPID, name: name, photoURL: photoURL, isMuted: isMuted, draft: draft,
+            hasHistory: hasHistory, gapID: gapID, readState: readState)
+        guard record != saved else { return }
+        saved = record
+        store.save(record)
     }
 
     func update(_ summary: ChatSummary, readState: ReadState?) {
@@ -93,20 +127,31 @@ struct ReadState: Decodable {
         photoURL = (summary.dmOtherUser?.photoUrl ?? summary.artist?.photoUrl).flatMap { URL(string: $0) }
         isMuted = summary.notificationsMuted ?? false
         self.readState = readState
-        if let last = summary.lastMessage { merge([last]) }
+        if let last = summary.lastMessage {
+            if hasHistory, gapID == nil, !messages.contains(where: { $0.id == last.id && $0.delivery == nil }) {
+                gapID = messages.last { $0.delivery == nil }?.id
+                hasHistory = gapID != nil
+            }
+            merge([last])
+        }
     }
 
     /// Shows the page of the newest messages. Loaded messages before the page stay only if the page reaches them,
     /// because otherwise messages can be missing in between.
     func show(newest page: [ChatMessage], olderCursor: String?) {
-        let reachesLoaded = hasHistory && messages.contains { $0.id == page.first?.id }
+        let end = messages.last { $0.delivery == nil && (gapID == nil || $0.id == gapID) }
+        let reachesLoaded = if hasHistory, let end, let first = page.first { !(end < first) } else { false }
+        let pageIDs = Set(page.map(\.id))
         messages.removeAll { message in
-            guard message.delivery == nil, let first = page.first, let last = page.last, message < last else { return false }
+            guard message.delivery == nil, let first = page.first, let last = page.last, message < last,
+                  !pageIDs.contains(message.id)
+            else { return false }
             return !reachesLoaded || !(message < first)
         }
         merge(page)
         if !reachesLoaded { self.olderCursor = olderCursor }
         hasHistory = true
+        gapID = nil
     }
 
     func show(older page: [ChatMessage], olderCursor: String?) {
@@ -129,7 +174,7 @@ struct ReadState: Decodable {
                 merged.append(message)
             }
         }
-        merged.removeAll { $0.isHidden == true || $0.isEventNotice }
+        merged.removeAll { $0.isHidden || $0.isEventNotice }
         messages = merged.sorted(by: <)
     }
 

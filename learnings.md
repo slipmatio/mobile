@@ -153,8 +153,8 @@ copy, then assign it.
 - An optional ID, such as `messages.last?.id`, never matches the ID of a row. Unwrap it first.
 - An animated scroll through a `LazyVStack` can stop before the end, because the heights of the rows
   in between are not known. Scroll without animation.
-- Android: in `onAppear` of the scroll view there are no rows yet, and the call is lost. Call it when
-  the first row appears.
+- Android: in `onAppear` of the scroll view there are no rows yet, and the call is lost. Call it
+  when the first row appears.
 - Android: rows added above during the scroll move the target. Load older rows after it.
 
 ## Android: a new row changes its height after the first layout
@@ -168,3 +168,19 @@ wraps one frame later. A list that scrolled to the row then cuts off its last li
 `containerSize` leaves out the insets of the bars. For the visible bottom, use
 `visibleRect.maxY - contentInsets.bottom`. On Android the action does not run for the first
 geometry, only for changes.
+
+## Android: `no platform SQLiteCLibrary available`
+
+`SkipSQL` uses the SQLite of the system, which native Swift cannot reach on Android. Import
+`SkipSQLPlus` and pass `configuration: .plus`. It compiles its own SQLite, so the first Gradle build
+installs the NDK and CMake and takes several minutes.
+
+## iOS: a list with `defaultScrollAnchor(.bottom)` opens above the end
+
+While a `LazyVStack` opens, its height is an estimate, and the bars change the insets later. SwiftUI
+corrects the position for the content, but not for the insets. For a moment the list also shows its
+first row, so `onAppear` runs there.
+
+- Until the user scrolls, call `scrollTo` again each time the distance to the end changes. Use
+  `onScrollPhaseChange` to know who scrolls.
+- Before the first row loads more rows, wait a moment in `task`, which ends when the row disappears.

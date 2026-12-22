@@ -227,7 +227,7 @@ struct ChannelInfoView: View {
     /// The newest photos of the messages that are loaded, because Slipmat has no list of all photos.
     private var recentPhotos: [PhotoItem] {
         var seen: Set<URL> = []
-        let urls = chat.messages.reversed().compactMap { $0.meta?.imagePreviews?.first?.url.flatMap { URL(string: $0) } }
+        let urls = chat.messages.reversed().compactMap { $0.photo.flatMap { URL(string: $0.url) } }
         return urls.filter { seen.insert($0).inserted }.prefix(20).map { PhotoItem(url: $0) }
     }
 

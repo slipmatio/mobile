@@ -1,23 +1,10 @@
 import Foundation
 
-/// The API leaves out null and default values, so those fields are optional.
-struct ChatMessage: Decodable, Identifiable {
-    struct Photo: Decodable {
-        let url: String?
+struct ChatMessage: Identifiable, Equatable {
+    struct Photo: Decodable, Equatable {
+        let url: String
         let width: Int?
         let height: Int?
-    }
-
-    struct Meta: Decodable {
-        let eventType: String?
-        let mentions: [String]?
-        let imagePreviews: [Photo]?
-        let markdownPost: MarkdownPost?
-        let songPreviews: [SongPreview]?
-        let releasePreviews: [ReleasePreview]?
-        let artistPreviews: [ArtistPreview]?
-        let communityPreviews: [MemberPreview]?
-        let urlPreviews: [PagePreview]?
     }
 
     /// How far a message of this device has come. A message from the server has none.
@@ -33,15 +20,15 @@ struct ChatMessage: Decodable, Identifiable {
     let content: String
     let createdAt: Date
     let lastModifiedAt: Date?
-    let isHidden: Bool?
-    let meta: Meta?
+    var isHidden = false
+    var eventType: String?
+    var mentions: Set<String> = []
+    var photo: Photo?
+    var post: MarkdownPost?
+    var cards: [LinkCard] = []
     /// The reaction of each person, by PID. Only the history has them, not the messages from the socket.
     var reactions: [String: String]?
     var delivery: Delivery?
-
-    private enum CodingKeys: String, CodingKey {
-        case id, type, pid, nick, content, createdAt, lastModifiedAt, isHidden, meta, reactions
-    }
 
     var isSystem: Bool { type == "SYSTEM" }
     /// A "/me" message, such as "Uninen waves".
@@ -51,7 +38,7 @@ struct ChatMessage: Decodable, Identifiable {
 
     /// The other notices belong to live events, which show them in their own way.
     var isEventNotice: Bool {
-        guard isSystem, let event = meta?.eventType else { return false }
+        guard isSystem, let event = eventType else { return false }
         return !event.hasPrefix("USER_") && event != "CHANNEL_UPDATED"
     }
 
@@ -60,12 +47,8 @@ struct ChatMessage: Decodable, Identifiable {
     /// The message in one line, for the chat list.
     var summary: String {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        if let photo = meta?.imagePreviews?.first, line.isEmpty || line == photo.url { return "Photo" }
+        if let photo, line.isEmpty || line == photo.url { return "Photo" }
         return isAction ? "\(nick) \(line)" : line
-    }
-
-    func mentions(_ pid: String) -> Bool {
-        meta?.mentions?.contains(pid) == true
     }
 
     static func < (a: ChatMessage, b: ChatMessage) -> Bool {
@@ -83,8 +66,6 @@ extension ChatMessage {
         content = text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
         createdAt = .now
         lastModifiedAt = nil
-        isHidden = nil
-        meta = nil
         delivery = .sending
     }
 
@@ -94,5 +75,38 @@ extension ChatMessage {
         let time = UInt64(Date.now.timeIntervalSince1970 * 1000)
         let timeDigits = (0..<10).reversed().map { digits[Int(time >> (UInt64($0) * 5) & 31)] }
         return String(timeDigits + (0..<16).map { _ in digits.randomElement()! })
+    }
+}
+
+/// The API leaves out null and default values, so those fields are optional.
+extension ChatMessage: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case id, type, pid, nick, content, createdAt, lastModifiedAt, isHidden, meta, reactions
+    }
+
+    private struct Meta: Decodable {
+        let eventType: String?
+        let mentions: Set<String>?
+        let imagePreviews: [Photo]?
+        let markdownPost: MarkdownPost?
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        type = try values.decodeIfPresent(String.self, forKey: .type)
+        pid = try values.decode(String.self, forKey: .pid)
+        nick = try values.decode(String.self, forKey: .nick)
+        content = try values.decode(String.self, forKey: .content)
+        createdAt = try values.decode(Date.self, forKey: .createdAt)
+        lastModifiedAt = try values.decodeIfPresent(Date.self, forKey: .lastModifiedAt)
+        isHidden = try values.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
+        reactions = try values.decodeIfPresent([String: String].self, forKey: .reactions)
+        let meta = try values.decodeIfPresent(Meta.self, forKey: .meta)
+        eventType = meta?.eventType
+        mentions = meta?.mentions ?? []
+        photo = meta?.imagePreviews?.first
+        post = meta?.markdownPost
+        cards = try values.decodeIfPresent(LinkPreviews.self, forKey: .meta)?.cards ?? []
     }
 }

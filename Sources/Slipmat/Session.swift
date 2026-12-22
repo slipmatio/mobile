@@ -28,10 +28,12 @@ struct Account: Decodable {
     }
     private(set) var errorMessage: String?
 
+    let store = Store()
     private static let keyName = "apiKey"
     private var signInTask: Task<Void, Never>?
 
-    /// Checks the saved key with the server. A server that does not answer says nothing about the key, so the key stays.
+    /// Signs in with the saved account at once. Without one, the server must answer, but a server that does not answer
+    /// says nothing about the key, so the key stays.
     func restore() async {
         state = .restoring
         errorMessage = nil
@@ -40,11 +42,21 @@ struct Account: Decodable {
                 try Keychain.shared.string(forKey: Self.keyName)
             }
             guard let key else {
+                // The database can come from a backup of another device, but the key cannot.
+                store.clear()
                 state = .signedOut
                 return
             }
             let api = API(key: key)
-            state = try await .signedIn(api, API.decode(api.get("account/hello/")))
+            if let account = await store.account() {
+                state = .signedIn(api, account)
+                // For the next start. The chat reports a key that the server refuses.
+                if let account = try? await loadAccount(api), case .signedIn = state { store.save(account) }
+            } else {
+                let account = try await loadAccount(api)
+                store.save(account)
+                state = .signedIn(api, account)
+            }
         } catch let error as APIError where error.status == 401 {
             expire(error)
         } catch {
@@ -158,10 +170,16 @@ struct Account: Decodable {
         throw expired
     }
 
+    private func loadAccount(_ api: API) async throws -> Account {
+        try await API.decode(api.get("account/hello/"))
+    }
+
+    /// Also deletes the chats of the account.
     private func deleteKey() throws {
         try keychain("Could not remove your saved session.") {
             try Keychain.shared.removeValue(forKey: Self.keyName)
         }
+        store.clear()
     }
 
     private func keychain<Value>(_ failure: String, _ action: () throws -> Value) throws -> Value {

@@ -8,6 +8,7 @@ struct MessageList: View {
     @State private var firstUnreadID: String?
     @State private var hasOpened = false
     @State private var isAtEnd: Bool
+    @State private var isScrolling = false
     @State private var isLoadingOlder = false
 
     init(chat: Chat, openPhoto: @escaping (URL) -> Void) {
@@ -27,11 +28,19 @@ struct MessageList: View {
                             // In the row, because `scrollTo` ends at the edge of the row.
                             .padding(.bottom, row.id == chat.messages.last?.id ? 8 : 0)
                             .onAppear { appeared(row.message, proxy) }
+                            .task(id: row.id == chat.messages.first?.id) { await loadOlder(from: row.message) }
                     }
                 }
                 .padding(.top, 8)
             }
-            .chatScrolling(keepsEnd: isAtEnd || isLoadingOlder, isAtEnd: $isAtEnd)
+            .chatScrolling(keepsEnd: isAtEnd || isLoadingOlder, isScrolling: $isScrolling) { isNearEnd in
+                // The end also moves when rows get their real heights and when bars or the keyboard come in.
+                if isNearEnd || isScrolling {
+                    isAtEnd = isNearEnd
+                } else if isAtEnd {
+                    scrollToEnd(proxy)
+                }
+            }
             #if os(Android)
             .onScrollGeometryChange(for: ScrollEnd.self, of: { ScrollEnd($0) }) { old, new in
                 if old.height == new.height {
@@ -52,6 +61,14 @@ struct MessageList: View {
             .onChange(of: chat.messages.last?.id) {
                 if isAtEnd || chat.messages.last?.delivery != nil { scrollToEnd(proxy) }
             }
+            // The unread messages can come after the list opens.
+            .onChange(of: chat.gapID) {
+                guard chat.gapID == nil, isAtEnd, let id = chat.readState?.firstUnreadId,
+                      chat.messages.contains(where: { $0.id == id })
+                else { return }
+                firstUnreadID = id
+                scrollToStart(proxy)
+            }
             // A message that fails gets one more line.
             .onChange(of: chat.messages.last?.delivery) {
                 if isAtEnd { scrollToEnd(proxy) }
@@ -65,8 +82,7 @@ struct MessageList: View {
 
     private func appeared(_ message: ChatMessage, _ proxy: ScrollViewProxy) {
         #if os(Android)
-        // The list starts at the oldest message, and `proxy` does nothing before the first row. That row must not load
-        // older messages, because new rows above would move the start.
+        // The list starts at the oldest message, and `proxy` does nothing before the first row.
         guard hasOpened else {
             hasOpened = true
             scrollToStart(proxy)
@@ -74,7 +90,13 @@ struct MessageList: View {
         }
         #endif
         chats.saw(message, in: chat)
-        guard chat.olderCursor != nil, !isLoadingOlder, message.id == chat.messages.first?.id else { return }
+    }
+
+    private func loadOlder(from message: ChatMessage) async {
+        guard message.id == chat.messages.first?.id else { return }
+        // While the list opens, it shows the oldest row for a moment. The task ends when the row goes off screen.
+        try? await Task.sleep(for: .milliseconds(200))
+        guard !Task.isCancelled, chat.olderCursor != nil, !isLoadingOlder else { return }
         isLoadingOlder = true
         Task {
             do {
@@ -123,8 +145,10 @@ struct MessageList: View {
 }
 
 private extension View {
-    /// Starts at the newest message, and reports whether the user is there.
-    @ViewBuilder func chatScrolling(keepsEnd: Bool, isAtEnd: Binding<Bool>) -> some View {
+    /// Starts at the newest message, and reports whether it is on screen each time the distance to it changes.
+    @ViewBuilder func chatScrolling(
+        keepsEnd: Bool, isScrolling: Binding<Bool>, onMove: @escaping (_ isNearEnd: Bool) -> Void
+    ) -> some View {
         #if os(Android)
         self
         #else
@@ -134,7 +158,8 @@ private extension View {
                 // The distance to the end stays the same when messages come above, and the distance to the top when
                 // they come below.
                 .defaultScrollAnchor(keepsEnd ? .bottom : .top, for: .sizeChanges)
-                .onScrollGeometryChange(for: Bool.self, of: { ScrollEnd($0).isNear }) { isAtEnd.wrappedValue = $1 }
+                .onScrollPhaseChange { isScrolling.wrappedValue = $1.isScrolling }
+                .onScrollGeometryChange(for: CGFloat.self, of: \.distanceToEnd) { onMove($1 <= ScrollEnd.margin) }
         } else {
             defaultScrollAnchor(.bottom)
         }
@@ -167,12 +192,18 @@ private extension View {
 }
 
 @available(iOS 18, macOS 15, *)
+private extension ScrollGeometry {
+    var distanceToEnd: CGFloat { contentSize.height - visibleRect.maxY + contentInsets.bottom }
+}
+
+@available(iOS 18, macOS 15, *)
 private struct ScrollEnd: Equatable {
+    static let margin: CGFloat = 60
     let isNear: Bool
     let height: CGFloat
 
     init(_ geometry: ScrollGeometry) {
-        isNear = geometry.visibleRect.maxY - geometry.contentInsets.bottom >= geometry.contentSize.height - 60
+        isNear = geometry.distanceToEnd <= Self.margin
         height = geometry.containerSize.height
     }
 }

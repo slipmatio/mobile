@@ -11,7 +11,7 @@ import SwiftUI
 @MainActor @Observable final class ChatSession {
     let account: Account
     private(set) var isConnected = false
-    private(set) var pinnedSlugs: [String] = []
+    private(set) var pinnedSlugs: [String] = [] { didSet { store.save(pins: pinnedSlugs) } }
     private(set) var onlinePIDs: Set<String> = []
     private(set) var profiles: [String: Profile] = [:]
     /// Grows each time the chats load. An open chat must then load its messages again, because it can have missed some.
@@ -20,11 +20,13 @@ import SwiftUI
     private var chats: [Chat] = []
     private var ignoredPIDs: Set<String> = []
     private let api: API
+    private let store: Store
     private var lastFrameAt = Date.now
 
-    init(api: API, account: Account) {
+    init(api: API, account: Account, store: Store) {
         self.api = api
         self.account = account
+        self.store = store
     }
 
     /// Pinned chats first in the order of the user, then the others with the newest message first.
@@ -44,6 +46,7 @@ import SwiftUI
 
     /// Runs until the calling task is cancelled, or throws when the server refuses the API key.
     func run() async throws {
+        if loadCount == 0 { await restore() }
         var delay = 1
         while !Task.isCancelled {
             let socket = api.webSocket()
@@ -65,6 +68,15 @@ import SwiftUI
             try await Task.sleep(for: .seconds(delay))
             delay = min(delay * 2, 30)
         }
+    }
+
+    /// Shows the chats from the last time that the app ran.
+    private func restore() async {
+        let saved = await store.chats()
+        guard !saved.isEmpty else { return }
+        pinnedSlugs = await store.pins()
+        chats = saved.map { Chat($0, messages: $1, store: store) }
+        loadCount += 1
     }
 
     /// Shows the message at once. Throws only if Slipmat cannot take such a message at all.
@@ -128,7 +140,9 @@ import SwiftUI
         let limit = 100
         var query = ["limit": "\(limit)"]
         query["before_message_id"] = id
-        let page: [ChatMessage] = try await API.decode(api.get("chat/channels/\(chat.slug)/messages/", query: query))
+        var page: [ChatMessage] = try await API.decode(api.get("chat/channels/\(chat.slug)/messages/", query: query))
+        // The history leaves the reactions out only when there are none.
+        for index in page.indices { page[index].reactions = page[index].reactions ?? [:] }
         return (page.filter { !ignoredPIDs.contains($0.pid) }, page.count == limit ? page.first?.id : nil)
     }
 
@@ -278,13 +292,15 @@ import SwiftUI
         }
         let reply: Reply = try await API.decode(api.post("chat/bootstrap/", [String: String]()))
         ignoredPIDs = Set(reply.ignoredPids ?? [])
-        chats = (reply.channels ?? []).filter { $0.isHidden != true && $0.flavor != "event" }.map { summary in
+        let loaded = (reply.channels ?? []).filter { $0.isHidden != true && $0.flavor != "event" }.map { summary in
             // An open chat view holds its chat, so keep the object.
-            let chat = chat(summary.slug) ?? Chat(summary)
+            let chat = chat(summary.slug) ?? Chat(summary, store: store)
             chat.update(summary, readState: reply.readStates?[summary.slug])
             chat.removeMessages(from: ignoredPIDs)
             return chat
         }
+        for chat in chats where !loaded.contains(where: { $0.slug == chat.slug }) { store.removeChat(chat.slug) }
+        chats = loaded
         pinnedSlugs = reply.pinnedChannelSlugs ?? []
         loadCount += 1
     }
@@ -340,12 +356,14 @@ import SwiftUI
         // The chat list counts older messages when it loads.
         let isNew = chat.messages.last.map { $0 < message } ?? true
         chat.merge([message])
-        if message.isHidden == true {
+        if message.isHidden {
             // The hidden message can be the last one in the list, or an unread one.
             if known != nil { try await load() }
         } else if let known {
             // Slipmat adds the mentions some seconds after the message.
-            if known.mentions(account.pid) != message.mentions(account.pid) { try await loadRoom(of: chat) }
+            if known.mentions.contains(account.pid) != message.mentions.contains(account.pid) {
+                try await loadRoom(of: chat)
+            }
         } else if isNew, !message.isSystem, message.pid != account.pid {
             chat.countUnread(message)
         }

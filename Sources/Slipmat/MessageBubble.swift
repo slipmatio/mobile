@@ -10,17 +10,17 @@ struct MessageBubble: View {
     private static let cardWidth: CGFloat = 272
 
     var body: some View {
-        let content = message.body
+        let runs = message.visibleRuns
         VStack(alignment: row.isOwn ? .trailing : .leading, spacing: 4) {
-            if let emoji = largeEmoji(content.runs) {
+            if let emoji = largeEmoji(runs) {
                 largeEmojiBody(emoji)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     if hasName { name.padding(.horizontal, 12).padding(.top, 7) }
-                    if let photo = message.photo { photoBody(photo, isAlone: content.runs.isEmpty && !hasReactions) }
-                    details(content.runs, content.cards)
+                    if let photo = message.photoLayout { photoBody(photo, isAlone: runs.isEmpty && !hasReactions) }
+                    details(runs, message.cards)
                 }
-                .frame(width: message.hasFixedWidth ? message.photo?.size.width ?? Self.cardWidth : nil, alignment: .leading)
+                .frame(width: message.hasFixedWidth ? message.photoLayout?.size.width ?? Self.cardWidth : nil, alignment: .leading)
                 .background(row.isOwn ? Theme.ownBubble : Theme.bubble)
                 .clipShape(shape)
                 .menuPreviewShape(shape)
@@ -58,7 +58,7 @@ struct MessageBubble: View {
     // MARK: Content
 
     @ViewBuilder private func details(_ runs: [TextRun], _ cards: [LinkCard]) -> some View {
-        if let post = message.meta?.markdownPost {
+        if let post = message.post {
             VStack(alignment: .leading, spacing: 4) {
                 PostCard(post: post, isOwn: row.isOwn)
                 if hasReactions { reactions }
@@ -195,7 +195,7 @@ struct MessageBubble: View {
     }
 
     /// The time of a large emoji is on the background of the screen, not on a bubble.
-    private var isLargeEmoji: Bool { largeEmoji(message.body.runs) != nil }
+    private var isLargeEmoji: Bool { largeEmoji(message.visibleRuns) != nil }
 
     private func largeEmojiBody(_ emoji: String) -> some View {
         VStack(alignment: row.isOwn ? .trailing : .leading, spacing: 2) {
@@ -283,12 +283,12 @@ private enum Reaction: String, CaseIterable {
 
 private extension ChatMessage {
     /// Photos and cards set the width of the bubble, and the text adapts to it.
-    var hasFixedWidth: Bool { photo != nil || meta?.markdownPost != nil || !body.cards.isEmpty }
+    var hasFixedWidth: Bool { photo != nil || post != nil || !cards.isEmpty }
 
     /// The photo, with the size to show it in. A photo of unknown size gets a common one, so that the list does not
     /// jump when it loads.
-    var photo: (url: URL, size: CGSize)? {
-        guard let photo = meta?.imagePreviews?.first, let url = photo.url.flatMap({ URL(string: $0) }) else { return nil }
+    var photoLayout: (url: URL, size: CGSize)? {
+        guard let photo, let url = URL(string: photo.url) else { return nil }
         guard let width = photo.width, let height = photo.height, width > 0, height > 0 else {
             return (url, CGSize(width: 270, height: 202))
         }
