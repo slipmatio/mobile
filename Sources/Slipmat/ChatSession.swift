@@ -14,6 +14,8 @@ import SwiftUI
     private(set) var pinnedSlugs: [String] = [] { didSet { store.save(pins: pinnedSlugs) } }
     private(set) var onlinePIDs: Set<String> = []
     private(set) var profiles: [String: Profile] = [:]
+    /// The posts that the user has seen, by message ID.
+    private(set) var posts: [String: Post] = [:]
     /// Grows each time the chats load. An open chat must then load its messages again, because it can have missed some.
     private(set) var loadCount = 0
 
@@ -135,6 +137,14 @@ import SwiftUI
         let page = try await history(of: chat, before: cursor)
         chat.show(older: page.messages, olderCursor: page.olderCursor)
         await learnProfiles(of: page.messages)
+    }
+
+    /// Nobody can edit a post, so one request is enough.
+    func post(of message: ChatMessage) async throws -> Post {
+        if let post = posts[message.id] { return post }
+        let post: Post = try await API.decode(api.get("chat/messages/\(message.id)/post/"))
+        posts[message.id] = post
+        return post
     }
 
     private func history(of chat: Chat, before id: String?) async throws -> (messages: [ChatMessage], olderCursor: String?) {

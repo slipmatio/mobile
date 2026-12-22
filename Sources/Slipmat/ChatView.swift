@@ -51,7 +51,9 @@ struct ChatView: View {
 
     @ViewBuilder private var messages: some View {
         if chat.hasHistory, !chat.messages.isEmpty {
-            MessageList(chat: chat, openPhoto: { photo = PhotoItem(url: $0) }, openProfile: { open(.profile(pid: $0)) })
+            MessageList(
+                chat: chat, openPhoto: { photo = PhotoItem(url: $0) }, openProfile: { open(.profile(pid: $0)) },
+                openPost: { open(.post($0)) })
         } else {
             VStack(spacing: 12) {
                 if let problem, !chat.hasHistory {

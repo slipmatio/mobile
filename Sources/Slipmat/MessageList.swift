@@ -5,22 +5,33 @@ struct MessageList: View {
     let chat: Chat
     let openPhoto: (URL) -> Void
     let openProfile: (_ pid: String) -> Void
+    let openPost: (ChatMessage) -> Void
     /// The message under the "Unread messages" line. It stays while the user reads.
     @State private var firstUnreadID: String?
     @State private var hasOpened = false
+    /// The message of `startID` has been on screen.
+    @State private var hasReachedStart = false
     @State private var isAtEnd: Bool
+    /// The list opened at the "Unread messages" line, and nothing has scrolled it since. New messages first come in
+    /// below a list that is at its end, so without this the list goes back there.
+    @State private var holdsUnread: Bool
     @State private var isScrolling = false
     @State private var isLoadingOlder = false
     /// The list is at its end if the distance is not larger.
     nonisolated fileprivate static let endMargin: CGFloat = 60
 
-    init(chat: Chat, openPhoto: @escaping (URL) -> Void, openProfile: @escaping (_ pid: String) -> Void) {
+    init(
+        chat: Chat, openPhoto: @escaping (URL) -> Void, openProfile: @escaping (_ pid: String) -> Void,
+        openPost: @escaping (ChatMessage) -> Void
+    ) {
         self.chat = chat
         self.openPhoto = openPhoto
         self.openProfile = openProfile
+        self.openPost = openPost
         let unread = chat.messages.first { $0.id == chat.readState?.firstUnreadId }
         _firstUnreadID = State(initialValue: unread?.id)
         _isAtEnd = State(initialValue: unread == nil)
+        _holdsUnread = State(initialValue: unread != nil)
     }
 
     var body: some View {
@@ -28,7 +39,8 @@ struct MessageList: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
-                        MessageRow(row: row, chat: chat, openPhoto: openPhoto, openProfile: openProfile)
+                        MessageRow(
+                            row: row, chat: chat, openPhoto: openPhoto, openProfile: openProfile, openPost: openPost)
                             // In the row, because `scrollTo` ends at the edge of the row.
                             .padding(.bottom, row.id == chat.messages.last?.id ? 8 : 0)
                             .onAppear { appeared(row.message, proxy) }
@@ -37,10 +49,13 @@ struct MessageList: View {
                 }
                 .padding(.top, 8)
             }
-            .chatScrolling(keepsEnd: isAtEnd || isLoadingOlder, isScrolling: $isScrolling) { distance in
+            .chatScrolling(
+                keepsEnd: isAtEnd && !holdsUnread || isLoadingOlder, isScrolling: $isScrolling
+            ) { distance in
                 // The end also moves when rows get their real heights and when bars, the keyboard or a new line in the
                 // composer come in.
-                if isScrolling || !isAtEnd {
+                if isScrolling { holdsUnread = false }
+                if isScrolling || holdsUnread || !isAtEnd {
                     isAtEnd = distance <= Self.endMargin
                 } else if distance > 1 {
                     scrollToEnd(proxy)
@@ -63,6 +78,16 @@ struct MessageList: View {
             }
             .animation(.easeOut(duration: 0.2), value: isAtEnd)
             .onAppear { scrollToStart(proxy) }
+            #if !os(Android)
+            .task(id: holdsUnread) {
+                // The first scroll knows only the estimated heights of the rows, and lands beside the line. Do not
+                // repeat it when the geometry changes: each scroll changes the estimates, and the app hangs.
+                for _ in 0..<6 where holdsUnread {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if holdsUnread { scrollToStart(proxy) }
+                }
+            }
+            #endif
             .onChange(of: chat.messages.last?.id) {
                 if isAtEnd || chat.messages.last?.delivery != nil { scrollToEnd(proxy) }
             }
@@ -72,10 +97,13 @@ struct MessageList: View {
                       chat.messages.contains(where: { $0.id == id })
                 else { return }
                 firstUnreadID = id
+                holdsUnread = true
+                // The messages change at the same time, and must not take the list back to its end.
+                isAtEnd = false
                 scrollToStart(proxy)
             }
-            // A message that fails gets one more line.
-            .onChange(of: chat.messages.last?.delivery) {
+            // A message that fails gets one more line, and Slipmat adds cards some seconds after the message.
+            .onChange(of: chat.messages) {
                 if isAtEnd { scrollToEnd(proxy) }
             }
         }
@@ -85,7 +113,11 @@ struct MessageList: View {
         MessageRow.Item.items(chat.messages, firstUnreadID: firstUnreadID, ownPID: chats.account.pid)
     }
 
+    /// The message where the list opens.
+    private var startID: String? { firstUnreadID ?? chat.messages.last?.id }
+
     private func appeared(_ message: ChatMessage, _ proxy: ScrollViewProxy) {
+        if message.id == startID { hasReachedStart = true }
         #if os(Android)
         // The list starts at the oldest message, and `proxy` does nothing before the first row.
         guard hasOpened else {
@@ -99,9 +131,10 @@ struct MessageList: View {
 
     private func loadOlder(from message: ChatMessage) async {
         guard message.id == chat.messages.first?.id else { return }
-        // While the list opens, it shows the oldest row for a moment. The task ends when the row goes off screen.
+        // While the list opens, it shows the oldest row for a moment. The task ends when the row goes off screen, but
+        // on a slow device the wait can end first.
         try? await Task.sleep(for: .milliseconds(200))
-        guard !Task.isCancelled, chat.olderCursor != nil, !isLoadingOlder else { return }
+        guard !Task.isCancelled, hasReachedStart, chat.olderCursor != nil, !isLoadingOlder else { return }
         isLoadingOlder = true
         Task {
             do {
@@ -114,11 +147,12 @@ struct MessageList: View {
     }
 
     private func scrollToStart(_ proxy: ScrollViewProxy) {
-        guard let startID = firstUnreadID ?? chat.messages.last?.id else { return }
+        guard let startID else { return }
         proxy.scrollTo(startID, anchor: firstUnreadID == nil ? .bottom : .top)
     }
 
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
+        holdsUnread = false
         // An animated scroll over rows of unknown height stops before the end.
         if let last = chat.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
     }

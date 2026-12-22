@@ -10,6 +10,7 @@ struct MainView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State var chats: ChatSession
     @State private var tab = Tab.chat
+    @State private var width = WindowWidthKey.defaultValue
 
     var body: some View {
         TabView(selection: $tab) {
@@ -26,6 +27,10 @@ struct MainView: View {
         }
         .tint(Theme.accent)
         .environment(chats)
+        .environment(\.windowWidth, width)
+        // Android cuts a long text without an ellipsis if this is not set.
+        .truncationMode(.tail)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         // The system closes sockets in the background, so reconnect at once when the app returns.
         .task(id: scenePhase == .background) {
             guard scenePhase != .background else { return }
@@ -35,6 +40,18 @@ struct MainView: View {
                 session.expire(error)
             } catch {}
         }
+    }
+}
+
+private struct WindowWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 360
+}
+
+extension EnvironmentValues {
+    /// For content that needs its size before the layout, such as a card with a photo.
+    var windowWidth: CGFloat {
+        get { self[WindowWidthKey.self] }
+        set { self[WindowWidthKey.self] = newValue }
     }
 }
 

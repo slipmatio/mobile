@@ -13,17 +13,19 @@ Pre-alpha.
   - [x] Channel info
   - [x] User profiles
   - [x] @-complete
-  - [ ] Embeds / rich messages
-  - [ ] Uploads
+  - [x] Embeds / rich messages
+  - [ ] Photo uploads
   - [ ] Commands
+  - [ ] Artist chat header
+  - [ ] Post as Artist/User for artist channels
 - [ ] Events
   - [ ] Upcoming / live event list
-  - [ ] Live event page
   - [ ] Song requests
     - [ ] Browse / search songs
     - [ ] Request a song
     - [ ] Send a shoutout
-- [ ] Homepage
+  - [ ] Live event page
+- [ ] Homepage feed
 - [ ] Community
 
 ## Working Agreement

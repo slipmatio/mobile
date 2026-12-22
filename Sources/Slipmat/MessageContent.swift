@@ -1,35 +1,39 @@
 import Foundation
 
-struct ServiceLink: Decodable, Hashable {
-    let service: String?
-    let kind: String?
-    let url: String
-
-    var name: String {
-        switch service ?? kind {
-        case "apple", "apple_music": "Apple Music"
-        case "tidal": "TIDAL"
-        case "youtube": kind == "youtube" ? "YouTube" : "YouTube Music"
-        case "soundcloud": "SoundCloud"
-        case "musicbrainz": "MusicBrainz"
-        case "homepage": "Website"
-        case let name?: name.capitalized
-        case nil: URL(string: url)?.host() ?? url
-        }
-    }
-}
-
+/// A longer text or a piece of code that a person shared, without its content. See `Post`.
 struct MarkdownPost: Decodable, Equatable {
     let kind: String
     let title: String?
     let lang: String?
     let lines: Int?
+
+    var isSnippet: Bool { kind == "snippet" }
+
+    var name: String {
+        if isSnippet { return language ?? "Code" }
+        return [title, language].compactMap { $0 }.first { !$0.isEmpty } ?? "Document"
+    }
+
+    private var language: String? {
+        guard let lang, !lang.isEmpty else { return nil }
+        let names = [
+            "c++": "C++", "cpp": "C++", "cs": "C#", "csharp": "C#", "css": "CSS", "html": "HTML",
+            "javascript": "JavaScript", "js": "JavaScript", "json": "JSON", "md": "Markdown", "php": "PHP",
+            "py": "Python", "rb": "Ruby", "rs": "Rust", "sh": "Shell", "sql": "SQL", "text": "Plain text",
+            "toml": "TOML", "ts": "TypeScript", "txt": "Plain text", "typescript": "TypeScript", "xml": "XML",
+            "yaml": "YAML", "yml": "YAML",
+        ]
+        return names[lang] ?? lang.capitalized
+    }
+
+    var length: String? { lines.map { "\($0) \($0 == 1 ? "line" : "lines")" } }
 }
 
 struct SongPreview: Decodable {
     let queryUrl: String?
     let title: String
     let artists: [String]?
+    let albumTitle: String?
     let releaseYear: Int?
     let imageUrl: String?
     let links: [ServiceLink]?
@@ -65,7 +69,7 @@ struct PagePreview: Decodable {
     let ogImageUrl: String?
 }
 
-/// What a link in a message leads to: a song, a person or a web page.
+/// What a link in a message leads to: music, a person or a web page.
 struct LinkCard: Equatable {
     enum Style: String {
         case music, person, page, video
@@ -74,17 +78,26 @@ struct LinkCard: Equatable {
     let style: Style
     let title: String
     var detail = ""
+    /// Less important than `detail`, such as the album and the year of a song.
+    var note = ""
     var site: String?
     var image: URL?
     var url: URL?
     var links: [ServiceLink] = []
+
+    /// The card in one line.
+    var caption: String { style == .music && !detail.isEmpty ? "\(title) – \(detail)" : title }
 }
 
-/// A part of a message with one look.
-struct TextRun {
+/// A part of a text with one look.
+struct TextRun: Equatable {
     var text: String
     var url: URL?
     var isMention = false
+    var isBold = false
+    var isItalic = false
+    var isStruck = false
+    var isCode = false
 }
 
 extension ChatMessage {
@@ -93,49 +106,45 @@ extension ChatMessage {
         var runs: [TextRun] = []
         var url: URL?
         var isMention = false
-        var rest = content[...]
-        while !rest.isEmpty {
-            let tagStart = rest.firstIndex(of: "<") ?? rest.endIndex
-            if tagStart > rest.startIndex {
-                runs.append(TextRun(text: Self.unescape(rest[..<tagStart]), url: url, isMention: isMention))
+        for token in HTMLToken.tokens(of: content) {
+            switch token {
+            case .text(let text): runs.append(TextRun(text: text, url: url, isMention: isMention))
+            case .open("a", let tag): url = HTMLToken.link(in: tag)
+            case .close("a"): url = nil
+            case .open("span", let tag): isMention = tag.contains(#"class="mention""#)
+            case .close("span"): isMention = false
+            default: break
             }
-            guard let tagEnd = rest[tagStart...].firstIndex(of: ">") else { break }
-            let tag = rest[tagStart...tagEnd]
-            if tag.hasPrefix("<a ") {
-                url = tag.firstMatch(of: /href="([^"]*)"/).flatMap { URL(web: Self.unescape($0.1)) }
-            } else if tag == "</a>" {
-                url = nil
-            } else if tag.hasPrefix("<span") {
-                isMention = tag.contains(#"class="mention""#)
-            } else if tag == "</span>" {
-                isMention = false
-            }
-            rest = rest[rest.index(after: tagEnd)...]
         }
         return runs
     }
 
-    /// The text to show beside the photo and the cards. A link that is the whole message gives way to its card.
+    /// The text to show beside the photo and the cards. They replace a link at the start or the end of the text. Other
+    /// links become the titles of their cards.
     var visibleRuns: [TextRun] {
+        if post != nil { return [] }
         var runs = runs
-        if let photo, runs.count == 1, runs[0].text == photo.url { return [] }
-        for card in cards {
-            guard let index = runs.firstIndex(where: { $0.url != nil && $0.url == card.url && $0.text == $0.url?.absoluteString })
-            else { continue }
-            if runs.count == 1 { return [] }
-            runs[index].text = card.site ?? card.title
+        let titles = linkTitles
+        func isLink(_ run: TextRun?) -> Bool { run?.url.map { titles[$0] != nil && run?.text == $0.absoluteString } == true }
+        func isBlank(_ run: TextRun?) -> Bool { run?.text.allSatisfy(\.isWhitespace) == true }
+        guard runs.contains(where: isLink) else { return runs }
+        // Two links can be parts of one sentence, such as "A and B".
+        if runs.filter(isLink).count == 1 || runs.allSatisfy({ isLink($0) || isBlank($0) }) {
+            while isLink(runs.last) || isBlank(runs.last) { runs.removeLast() }
+            while isLink(runs.first) || isBlank(runs.first) { runs.removeFirst() }
         }
+        for index in runs.indices where isLink(runs[index]) { runs[index].text = titles[runs[index].url!]! }
+        if let first = runs.first { runs[0].text = String(first.text.drop(while: \.isWhitespace)) }
+        while runs.last?.text.last?.isWhitespace == true { runs[runs.count - 1].text.removeLast() }
         return runs
     }
 
-    private static func unescape(_ text: Substring) -> String {
-        guard text.contains("&") else { return String(text) }
-        return String(text).replacing(/&(?:#x([0-9A-Fa-f]+)|#([0-9]+)|([a-z]+));/) { match in
-            let named = ["lt": "<", "gt": ">", "quot": "\"", "apos": "'", "amp": "&"]
-            let code = match.1.flatMap { UInt32($0, radix: 16) } ?? match.2.flatMap { UInt32($0) }
-            return code.flatMap(Unicode.Scalar.init).map(String.init)
-                ?? match.3.flatMap { named[String($0)] } ?? String(match.0)
-        }
+    /// The titles of the links that the photo and the cards show.
+    private var linkTitles: [URL: String] {
+        var titles: [URL: String] = [:]
+        if let url = URL(web: photo?.url) { titles[url] = "Photo" }
+        for card in cards { if let url = card.url { titles[url] = card.title } }
+        return titles
     }
 }
 
@@ -150,19 +159,25 @@ struct LinkPreviews: Decodable {
     var cards: [LinkCard] {
         var cards: [LinkCard] = []
         for song in songPreviews ?? [] {
+            // A single has the name of its song.
+            let album = song.albumTitle == song.title ? nil : song.albumTitle
             cards.append(LinkCard(
-                style: .music, title: song.title, detail: Self.detail(song.artists, nil, song.releaseYear),
-                image: URL(web: song.imageUrl), url: URL(web: song.queryUrl), links: song.links ?? []))
+                style: .music, title: song.title, detail: Self.list(song.artists),
+                note: Self.facts(album, song.releaseYear.map { String($0) }), image: URL(web: song.imageUrl),
+                url: URL(web: song.queryUrl), links: song.links ?? []))
         }
         for release in releasePreviews ?? [] {
             cards.append(LinkCard(
-                style: .music, title: release.title, detail: Self.detail(release.artistNames, nil, release.releaseYear),
-                image: URL(web: release.imageUrl), links: release.links ?? []))
+                style: .music, title: release.title, detail: Self.list(release.artistNames),
+                note: Self.facts(release.releaseYear.map { String($0) }), image: URL(web: release.imageUrl),
+                links: release.links ?? []))
         }
         for artist in artistPreviews ?? [] {
+            let country = artist.country.flatMap { Locale.current.localizedString(forRegionCode: $0) }
             cards.append(LinkCard(
-                style: .person, title: artist.name, detail: Self.detail(artist.genres, artist.country, nil),
-                image: URL(web: artist.imageUrl), url: URL(web: artist.slipmatUrl), links: artist.links ?? []))
+                style: .music, title: artist.name, detail: Self.list(artist.genres.map { Array($0.prefix(3)) }),
+                note: Self.facts(country), image: URL(web: artist.imageUrl), url: URL(web: artist.slipmatUrl),
+                links: artist.links ?? []))
         }
         for member in communityPreviews ?? [] {
             cards.append(LinkCard(
@@ -170,7 +185,9 @@ struct LinkPreviews: Decodable {
                 url: URL(web: member.url)))
         }
         for page in urlPreviews ?? [] {
-            guard let url = URL(web: page.url), let host = url.host()?.lowercased() else { continue }
+            guard let url = URL(web: page.url), let host = url.host()?.lowercased(),
+                  page.title != nil || page.description != nil || page.ogImageUrl != nil
+            else { continue }
             let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
             let isVideo = site == "youtu.be" || site == "youtube.com" || site.hasSuffix(".youtube.com")
             cards.append(LinkCard(
@@ -180,9 +197,10 @@ struct LinkPreviews: Decodable {
         return cards
     }
 
-    private static func detail(_ names: [String]?, _ place: String?, _ year: Int?) -> String {
-        [names?.joined(separator: ", "), place, year.map { String($0) }]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    private static func list(_ names: [String]?) -> String { (names ?? []).joined(separator: ", ") }
+
+    private static func facts(_ facts: String?...) -> String {
+        facts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 

@@ -19,6 +19,8 @@ struct MessageRow: View {
     let chat: Chat
     let openPhoto: (URL) -> Void
     let openProfile: (_ pid: String) -> Void
+    let openPost: (ChatMessage) -> Void
+    @Environment(\.windowWidth) private var windowWidth
 
     private var message: ChatMessage { row.message }
 
@@ -63,10 +65,8 @@ struct MessageRow: View {
                 }
             }
             MessageBubble(
-                row: row, showsName: !chat.isDirect && row.startsGroup, openPhoto: openPhoto, openProfile: openProfile
-            ) {
-                chats.deliver(message, in: chat)
-            }
+                row: row, showsName: !chat.isDirect && row.startsGroup, mediaWidth: mediaWidth, openPhoto: openPhoto,
+                openProfile: openProfile, openPost: { openPost(message) }, retry: { chats.deliver(message, in: chat) })
             .contextMenu { menu }
             .frame(maxWidth: .infinity, alignment: row.isOwn ? .trailing : .leading)
         }
@@ -74,6 +74,11 @@ struct MessageRow: View {
         // height changes after the list has scrolled to it.
         .padding(.leading, row.isOwn ? 64 : 8)
         .padding(.trailing, row.isOwn ? 8 : chat.isDirect ? 64 : 44)
+    }
+
+    /// The avatar and the padding of `bubbleLine` take the rest of the window.
+    private var mediaWidth: CGFloat {
+        min(300, windowWidth - (row.isOwn || chat.isDirect ? 72 : 92))
     }
 
     @ViewBuilder private var avatar: some View {
@@ -94,8 +99,12 @@ struct MessageRow: View {
     }
 
     @ViewBuilder private var menu: some View {
-        if !message.text.isEmpty {
+        // A post has its own copy button, because its text is only a summary.
+        if message.post == nil, !message.text.isEmpty {
             Button("Copy") { Clipboard.copy(message.text) }
+        }
+        if let url = message.cards.first?.url, message.text != url.absoluteString {
+            Button("Copy link") { Clipboard.copy(url.absoluteString) }
         }
         if case .failed = message.delivery {
             Button("Try again") { chats.deliver(message, in: chat) }

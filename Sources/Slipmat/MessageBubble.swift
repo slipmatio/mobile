@@ -4,11 +4,12 @@ struct MessageBubble: View {
     @Environment(ChatSession.self) private var chats
     let row: MessageRow.Item
     let showsName: Bool
+    /// The width of the cards and of a wide photo.
+    let mediaWidth: CGFloat
     let openPhoto: (URL) -> Void
     let openProfile: (_ pid: String) -> Void
+    let openPost: () -> Void
     let retry: () -> Void
-
-    private static let cardWidth: CGFloat = 272
 
     var body: some View {
         let runs = message.visibleRuns
@@ -16,14 +17,31 @@ struct MessageBubble: View {
             if let emoji = largeEmoji(runs) {
                 largeEmojiBody(emoji)
             } else {
+                let photo = message.photoLayout(width: mediaWidth)
                 VStack(alignment: .leading, spacing: 0) {
                     if hasName { name.padding(.horizontal, 12).padding(.top, 7) }
-                    if let photo = message.photoLayout { photoBody(photo, isAlone: runs.isEmpty && !hasReactions) }
-                    details(runs, message.cards)
+                    if let photo { photoBody(photo, isAlone: runs.isEmpty && !hasCards && !hasReactions) }
+                    if !runs.isEmpty || message.isAction { textBody(runs) }
+                    if hasCards {
+                        cards
+                            .padding(.top, hasName && photo == nil && runs.isEmpty && startsWithPicture ? 7 : 0)
+                    }
+                    if hasReactions {
+                        reactions
+                            .padding(.horizontal, isTextOnly ? 12 : 10)
+                            .padding(.top, isTextOnly ? 0 : 9)
+                            .padding(.bottom, 8)
+                    }
                 }
-                .frame(width: message.hasFixedWidth ? message.photoLayout?.size.width ?? Self.cardWidth : nil, alignment: .leading)
+                .frame(width: hasCards ? mediaWidth : photo?.size.width, alignment: .leading)
                 .background(row.isOwn ? Theme.ownBubble : Theme.bubble)
                 .clipShape(shape)
+                .overlay {
+                    // The colors of a cover can be close to those of the background.
+                    if message.cards.contains(where: { $0.style == .music }) {
+                        shape.stroke(Color.white.opacity(0.1), lineWidth: 1)
+                    }
+                }
                 .menuPreviewShape(shape)
             }
             if case .failed(let reason) = message.delivery { failure(reason) }
@@ -33,6 +51,17 @@ struct MessageBubble: View {
     private var message: ChatMessage { row.message }
 
     private var hasReactions: Bool { message.reactions?.isEmpty == false }
+
+    private var hasCards: Bool { message.post != nil || !message.cards.isEmpty }
+
+    /// Whether the first card fills its whole width, and does not only have an icon.
+    private var startsWithPicture: Bool {
+        if let post = message.post { return post.isSnippet }
+        guard let card = message.cards.first else { return false }
+        return card.style == .music || card.style != .person && card.image != nil
+    }
+
+    private var isTextOnly: Bool { message.photo == nil && !hasCards }
 
     /// An action starts with the name of its actor, so it needs no name above it.
     private var hasName: Bool { showsName && !message.isAction && (!row.isOwn || message.isArtist) }
@@ -64,50 +93,58 @@ struct MessageBubble: View {
 
     // MARK: Content
 
-    @ViewBuilder private func details(_ runs: [TextRun], _ cards: [LinkCard]) -> some View {
-        if let post = message.post {
-            VStack(alignment: .leading, spacing: 4) {
-                PostCard(post: post, isOwn: row.isOwn)
-                if hasReactions { reactions }
-            }
-            .padding(8)
+    private func textBody(_ runs: [TextRun]) -> some View {
+        let showsStamp = !hasCards && !hasReactions
+        return Text(attributed(runs, reservesStamp: showsStamp))
+            .frame(maxWidth: isTextOnly ? nil : .infinity, alignment: .leading)
             .overlay(alignment: .bottomTrailing) {
-                if !hasReactions { stamp.padding(.trailing, 12).padding(.bottom, 7) }
-            }
-        } else if !cards.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                if !runs.isEmpty {
-                    Text(attributed(runs, reservesStamp: false))
-                        .padding(.horizontal, 4)
-                }
-                ForEach(cards.indices, id: \.self) { LinkCardView(card: cards[$0], isOwn: row.isOwn) }
-                HStack(alignment: .bottom, spacing: 0) {
-                    if hasReactions {
-                        reactions
-                    } else {
-                        Spacer(minLength: 0)
-                        stamp
-                    }
-                }
-                .padding(.trailing, 4)
-            }
-            .padding(8)
-        } else if !runs.isEmpty || message.isAction {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(attributed(runs, reservesStamp: !hasReactions))
-                if hasReactions { reactions }
-            }
-            .frame(maxWidth: message.hasFixedWidth ? .infinity : nil, alignment: .leading)
-            .overlay(alignment: .bottomTrailing) {
-                if !hasReactions { stamp }
+                if showsStamp { stamp }
             }
             .padding(.horizontal, 12)
             .padding(.top, hasName && message.photo == nil ? 1 : 7)
-            .padding(.bottom, 7)
-        } else if hasReactions {
-            reactions
-                .padding(8)
+            .padding(.bottom, hasCards ? startsWithPicture ? 9 : 1 : hasReactions ? 5 : 7)
+    }
+
+    /// The cards fill the bubble from edge to edge. The last one shows the time, unless the reactions do.
+    @ViewBuilder private var cards: some View {
+        let stamp = hasReactions ? nil : stamp
+        let isBelowText = hasName || !message.visibleRuns.isEmpty
+        if let post = message.post {
+            if post.isSnippet {
+                SnippetCard(
+                    message: message, post: post, isOwn: row.isOwn, width: mediaWidth, stamp: stamp, open: openPost)
+            } else {
+                DocumentCard(
+                    post: post, isOwn: row.isOwn, width: mediaWidth, stamp: stamp, isBelowText: isBelowText,
+                    open: openPost)
+            }
         }
+        ForEach(message.cards.indices, id: \.self) { index in
+            let card = message.cards[index]
+            let isLast = index == message.cards.count - 1
+            if card.style == .music {
+                MusicCard(
+                    card: card, width: mediaWidth, isCompact: message.cards.count > 1,
+                    stamp: isLast ? stamp?.colored(.white.opacity(0.62)) : nil)
+            } else {
+                LinkCardView(
+                    card: card, isOwn: row.isOwn, width: mediaWidth, stamp: isLast ? stamp : nil,
+                    isBelowText: index == 0 && isBelowText
+                ) {
+                    openPerson(card)
+                }
+            }
+            if !isLast { Color.black.opacity(0.25).frame(height: 1) }
+        }
+    }
+
+    /// The card of a person has no PID. The link can also lead to one of their photos, which only the website shows.
+    private func openPerson(_ card: LinkCard) -> Bool {
+        guard card.url?.pathComponents.count == 3,
+              let person = chats.profiles.values.first(where: { $0.nick == card.title })
+        else { return false }
+        openProfile(person.pid)
+        return true
     }
 
     private func attributed(_ runs: [TextRun], reservesStamp: Bool) -> AttributedString {
@@ -142,21 +179,10 @@ struct MessageBubble: View {
         return result
     }
 
-    private var time: String { message.createdAt.formatted(date: .omitted, time: .shortened) }
+    private var time: String { Stamp.time(of: message) }
 
-    private var stamp: some View {
-        HStack(spacing: 3) {
-            Text(time)
-                .font(.system(size: 12))
-            switch message.delivery {
-            case .sending: Symbol("clock", size: 11)
-            case .failed: Symbol("exclamationmark.circle.fill", size: 12)
-            case nil: EmptyView()
-            }
-        }
-        .foregroundStyle(row.isOwn && !isLargeEmoji ? Theme.ownMuted : Theme.muted)
-        .lineLimit(1)
-        .fixedSize()
+    private var stamp: Stamp {
+        Stamp(message: message, color: row.isOwn && !isLargeEmoji ? Theme.ownMuted : Theme.muted)
     }
 
     // MARK: Photo
@@ -165,13 +191,17 @@ struct MessageBubble: View {
         Button {
             openPhoto(photo.url)
         } label: {
-            RemotePhoto(url: photo.url, maxPixels: 1000)
-                .frame(width: photo.size.width, height: photo.size.height)
-                .background(Theme.photoPlaceholder)
-                .clipped()
-                .overlay(alignment: .bottomTrailing) {
-                    if isAlone { stampPill.padding(7) }
-                }
+            ZStack {
+                // The thumbnail is a small file, so it fills the place of the photo at once.
+                if let url = URL(web: message.photo?.thumbnailUrl) { RemotePhoto(url: url, maxPixels: 300) }
+                RemotePhoto(url: photo.url, maxPixels: 1000)
+            }
+            .frame(width: photo.size.width, height: photo.size.height)
+            .background(Theme.photoPlaceholder)
+            .clipped()
+            .overlay(alignment: .bottomTrailing) {
+                if isAlone { stampPill.padding(7) }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Photo")
@@ -236,7 +266,7 @@ struct MessageBubble: View {
                 .background(reactionColor(isMine: mine == kind.rawValue))
                 .clipShape(Capsule())
             }
-            if message.hasFixedWidth { Spacer(minLength: 0) }
+            if !isTextOnly { Spacer(minLength: 0) }
             stamp
                 .padding(.leading, 5)
         }
@@ -289,18 +319,42 @@ private enum Reaction: String, CaseIterable {
 }
 
 private extension ChatMessage {
-    /// Photos and cards set the width of the bubble, and the text adapts to it.
-    var hasFixedWidth: Bool { photo != nil || post != nil || !cards.isEmpty }
-
     /// The photo, with the size to show it in. A photo of unknown size gets a common one, so that the list does not
     /// jump when it loads.
-    var photoLayout: (url: URL, size: CGSize)? {
+    func photoLayout(width maxWidth: CGFloat) -> (url: URL, size: CGSize)? {
         guard let photo, let url = URL(string: photo.url) else { return nil }
         guard let width = photo.width, let height = photo.height, width > 0, height > 0 else {
-            return (url, CGSize(width: 270, height: 202))
+            return (url, CGSize(width: maxWidth, height: maxWidth * 0.75))
         }
-        let scale = min(270 / Double(width), 340 / Double(height))
+        let scale = min(maxWidth / Double(width), 380 / Double(height))
         // A very narrow or wide photo is cropped, or it would be a thin line.
         return (url, CGSize(width: max(Double(width) * scale, 160), height: max(Double(height) * scale, 100)))
+    }
+}
+
+/// The time of a message, and whether it is on its way.
+struct Stamp: View {
+    let message: ChatMessage
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Text(Self.time(of: message))
+                .font(.system(size: 12))
+            switch message.delivery {
+            case .sending: Symbol("clock", size: 11)
+            case .failed: Symbol("exclamationmark.circle.fill", size: 12)
+            case nil: EmptyView()
+            }
+        }
+        .foregroundStyle(color)
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    func colored(_ color: Color) -> Stamp { Stamp(message: message, color: color) }
+
+    static func time(of message: ChatMessage) -> String {
+        message.createdAt.formatted(date: .omitted, time: .shortened)
     }
 }

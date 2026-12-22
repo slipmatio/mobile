@@ -6,19 +6,21 @@ enum ChatScreen: Hashable {
     case chat(Chat)
     case channelInfo(Chat)
     case profile(pid: String)
+    case post(ChatMessage)
 
     private var id: String {
         switch self {
         case .chat(let chat): "chat/\(chat.id)"
         case .channelInfo(let chat): "info/\(chat.id)"
         case .profile(let pid): "profile/\(pid)"
+        case .post(let message): "post/\(message.id)"
         }
     }
 
     var chat: Chat? {
         switch self {
         case .chat(let chat), .channelInfo(let chat): chat
-        case .profile: nil
+        case .profile, .post: nil
         }
     }
 
@@ -49,6 +51,8 @@ struct ChatListView: View {
                     case .profile(let pid):
                         let isFromDirectChat = path.prefix { $0 != screen }.contains { $0.chat?.personPID == pid }
                         ProfileView(pid: pid, isFromDirectChat: isFromDirectChat, open: open)
+                    case .post(let message):
+                        PostView(message: message)
                     }
                 }
         }

@@ -165,12 +165,36 @@ copy, then assign it.
 - Android: in `onAppear` of the scroll view there are no rows yet, and the call is lost. Call it
   when the first row appears.
 - Android: rows added above during the scroll move the target. Load older rows after it.
+- With `anchor: .top`, the first scroll lands beside the row, because the heights below are estimates.
+  Repeat it a few times, some milliseconds apart. Never repeat it from `onScrollGeometryChange`: each
+  scroll changes the estimates, and the layout never ends.
 
 ## Android: a new row changes its height after the first layout
 
 With a `Spacer` beside a text in an `HStack`, the first layout ignores the `Spacer`, and the text
 wraps one frame later. A list that scrolled to the row then cuts off its last line. Use padding and
 `frame(maxWidth: .infinity, alignment:)`.
+
+## Android: the first button in a row takes the whole width
+
+This happens now and then if the label of each button has `maxWidth: .infinity`. Give the buttons an
+exact width.
+
+## Android: a small photo has rough edges
+
+Skip keeps one size of each photo URL in memory. If a larger view shows the same URL, the small view
+gets the large photo and scales it down badly. Show no larger copy, or give it another URL.
+
+## iOS: a button does nothing
+
+A picture near it can take the touch. `clipped` hides the part of a view that is outside its frame,
+but that part still takes touches. Use `allowsHitTesting(false)` on a picture that is larger than its
+frame.
+
+## `axe describe-ui` returns only an empty application
+
+The main thread of the app is busy, often in an endless layout. Look at its CPU use with `ps`, and
+find the code with `sample <pid>`. A screenshot does not show the problem.
 
 ## `onScrollGeometryChange`: the container is smaller than the screen
 

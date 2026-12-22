@@ -18,6 +18,8 @@ enum Theme {
     static let ownBubble = Color(hex: 0x2067CC)
     /// Small text on `ownBubble`.
     static let ownMuted = Color(hex: 0xC9E2FF)
+    /// Behind code.
+    static let codeBackground = Color(hex: 0x161D27)
     static let photoPlaceholder = Color(hex: 0x2A3542)
 
     /// The color of the name of a person: `avatarColor`, lighter so that it is easy to read on `bubble`.

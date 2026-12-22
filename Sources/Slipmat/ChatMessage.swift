@@ -3,6 +3,7 @@ import Foundation
 struct ChatMessage: Identifiable, Equatable {
     struct Photo: Decodable, Equatable {
         let url: String
+        var thumbnailUrl: String?
         let width: Int?
         let height: Int?
     }
@@ -48,8 +49,14 @@ struct ChatMessage: Identifiable, Equatable {
 
     /// The message in one line, for the chat list.
     var summary: String {
-        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if let post { return post.isSnippet ? "Code: \(post.name)" : post.name }
+        var line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // The list of chats has no details of a post, only a text such as "[document] Title".
+        if type == "MARKDOWN", let match = line.wholeMatch(of: /\[(.+?)\] ?(.*)/) {
+            return match.2.isEmpty ? match.1.prefix(1).uppercased() + match.1.dropFirst() : String(match.2)
+        }
         if let photo, line.isEmpty || line == photo.url { return "Photo" }
+        for card in cards { if let url = card.url { line = line.replacing(url.absoluteString, with: card.caption) } }
         return isAction ? "\(nick) \(line)" : line
     }
 

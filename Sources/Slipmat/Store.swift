@@ -92,6 +92,10 @@ final class Store: @unchecked Sendable {
         try db.exec(sql: "PRAGMA foreign_keys = ON")
         try db.migrate(migrations: [
             { db in for table in schema { try db.exec(sql: table) } },
+            { db in
+                try db.exec(sql: "ALTER TABLE cards ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+                try db.exec(sql: "ALTER TABLE messages ADD COLUMN photo_thumbnail_url TEXT")
+            },
         ])
         return db
     }
@@ -247,7 +251,7 @@ extension Store {
             SQLValue(message.lastModifiedAt?.timeIntervalSinceReferenceDate), SQLValue(message.eventType),
             SQLValue(message.photo?.url), SQLValue(message.photo?.width), SQLValue(message.photo?.height),
             SQLValue(message.post?.kind), SQLValue(message.post?.title), SQLValue(message.post?.lang),
-            SQLValue(message.post?.lines), SQLValue(failure),
+            SQLValue(message.post?.lines), SQLValue(failure), SQLValue(message.photo?.thumbnailUrl),
         ])
         for pid in message.mentions { try db.insert("mentions", [id, .text(pid)]) }
         for (pid, reaction) in message.reactions ?? [:] { try db.insert("reactions", [id, .text(pid), .text(reaction)]) }
@@ -255,6 +259,7 @@ extension Store {
             try db.insert("cards", [
                 id, SQLValue(number), .text(card.style.rawValue), .text(card.title), .text(card.detail),
                 SQLValue(card.site), SQLValue(card.image?.absoluteString), SQLValue(card.url?.absoluteString),
+                .text(card.note),
             ])
             for (position, link) in card.links.enumerated() {
                 try db.insert("card_links", [
@@ -285,11 +290,11 @@ extension Store {
         }
         var cards: [String: [LinkCard]] = [:]
         for row in try db.selectAll(sql: """
-            SELECT message_id, style, title, detail, site, image, url FROM cards ORDER BY message_id, position
+            SELECT message_id, style, title, detail, site, image, url, note FROM cards ORDER BY message_id, position
             """) {
             cards[row[0].textValue!, default: []].append(LinkCard(
                 style: LinkCard.Style(rawValue: row[1].textValue!)!, title: row[2].textValue!, detail: row[3].textValue!,
-                site: row[4].textValue, image: row[5].url, url: row[6].url))
+                note: row[7].textValue!, site: row[4].textValue, image: row[5].url, url: row[6].url))
         }
         for row in try db.selectAll(sql: """
             SELECT message_id, card, service, kind, url FROM card_links ORDER BY message_id, card, position
@@ -300,7 +305,8 @@ extension Store {
         var messages: [String: [ChatMessage]] = [:]
         for row in try db.selectAll(sql: """
             SELECT id, slug, type, pid, nick, content, created_at, last_modified_at, event_type,
-            photo_url, photo_width, photo_height, post_kind, post_title, post_lang, post_lines, failure
+            photo_url, photo_width, photo_height, post_kind, post_title, post_lang, post_lines, failure,
+            photo_thumbnail_url
             FROM messages ORDER BY slug, created_at, id
             """) {
             let id = row[0].textValue!
@@ -308,7 +314,9 @@ extension Store {
                 id: id, type: row[2].textValue, pid: row[3].textValue!, nick: row[4].textValue!,
                 content: row[5].textValue!, createdAt: row[6].date!, lastModifiedAt: row[7].date,
                 eventType: row[8].textValue, mentions: mentions[id] ?? [],
-                photo: row[9].textValue.map { .init(url: $0, width: row[10].int, height: row[11].int) },
+                photo: row[9].textValue.map {
+                    .init(url: $0, thumbnailUrl: row[17].textValue, width: row[10].int, height: row[11].int)
+                },
                 post: row[12].textValue.map {
                     MarkdownPost(kind: $0, title: row[13].textValue, lang: row[14].textValue, lines: row[15].int)
                 },
