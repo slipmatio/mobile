@@ -36,14 +36,12 @@ struct ChatMessage: Identifiable, Equatable {
     /// The reaction of each person, by PID. Only the history has them, not the messages from the socket.
     var reactions: [String: String]?
     var delivery: Delivery?
+    /// Whether this device sends the message in the name of the artist, also when it tries again later.
+    var asArtist = false
 
     var isSystem: Bool { type == "SYSTEM" }
     /// A "/me" message, such as "Uninen waves".
     var isAction: Bool { type == "ACTION" }
-    /// A message that a member posts as an artist has the PID of the member and the name of the artist.
-    var isArtist: Bool { type == "ARTIST" }
-    /// The name of an artist does not tell which member wrote the message, and a deleted account has no profile.
-    var leadsToProfile: Bool { !isArtist && pid != "deleted_user" }
 
     /// The other notices belong to live events, which show them in their own way.
     var isEventNotice: Bool {
@@ -73,11 +71,13 @@ struct ChatMessage: Identifiable, Equatable {
 
 extension ChatMessage {
     /// A message that this device sends. The server keeps the ID, so a retry cannot post the message twice.
-    init(sending text: String, isAction: Bool = false, photo: Photo? = nil, from account: Account) {
+    /// - Parameter artist: The artist who speaks, or `nil` if it is the user.
+    init(sending text: String, isAction: Bool = false, photo: Photo? = nil, from account: Account, as artist: ChatArtist?) {
         id = Self.newID()
-        type = isAction ? "ACTION" : nil
+        type = isAction ? "ACTION" : artist == nil ? nil : "ARTIST"
         pid = account.pid
-        nick = account.username
+        nick = artist?.name ?? account.username
+        asArtist = artist != nil
         content = text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
         createdAt = .now
         lastModifiedAt = nil

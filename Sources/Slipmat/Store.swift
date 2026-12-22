@@ -7,6 +7,7 @@ struct ChatRecord: Equatable {
     let personPID: String?
     var name = ""
     var photoURL: URL?
+    var artist: ChatArtist?
     var isMuted = false
     var draft = ""
     var hasHistory = false
@@ -105,6 +106,13 @@ final class Store: @unchecked Sendable {
                     ) WITHOUT ROWID
                     """)
             },
+            { db in
+                try db.exec(sql: "ALTER TABLE messages ADD COLUMN as_artist INTEGER NOT NULL DEFAULT 0")
+                try db.exec(sql: "ALTER TABLE chats ADD COLUMN artist_slug TEXT")
+                try db.exec(sql: "ALTER TABLE chats ADD COLUMN artist_name TEXT")
+                try db.exec(sql: "CREATE TABLE memberships (artist_slug TEXT PRIMARY KEY, post_as_artist INTEGER NOT NULL)")
+                try db.exec(sql: "CREATE TABLE own_names (pid TEXT, artist_slug TEXT, PRIMARY KEY (pid, artist_slug))")
+            },
         ])
         return db
     }
@@ -138,22 +146,54 @@ final class Store: @unchecked Sendable {
 extension Store {
     func account() async -> Account? {
         await read { db in
-            try db.selectAll(sql: "SELECT pid, username, photo_url FROM account").first.map {
-                Account(pid: $0[0].textValue!, username: $0[1].textValue!, photoUrl: $0[2].textValue)
+            let memberships = try db.selectAll(sql: "SELECT artist_slug, post_as_artist FROM memberships").map {
+                Account.Membership(artistSlug: $0[0].textValue!, postAsArtist: $0[1].int == 1)
+            }
+            return try db.selectAll(sql: "SELECT pid, username, photo_url FROM account").first.map {
+                Account(
+                    pid: $0[0].textValue!, username: $0[1].textValue!, photoUrl: $0[2].textValue, memberships: memberships)
             }
         } ?? nil
     }
 
     func save(_ account: Account) {
+        write { try Self.replaceAccount(with: account, $0) }
+    }
+
+    /// Never adds the account, because a late change must not bring it back after the user signs out.
+    func update(_ account: Account) {
         write { db in
-            try db.exec(sql: "DELETE FROM account")
-            try db.insert("account", [.text(account.pid), .text(account.username), SQLValue(account.photoUrl)])
+            guard try !db.selectAll(sql: "SELECT pid FROM account").isEmpty else { return }
+            try Self.replaceAccount(with: account, db)
         }
     }
 
+    private static func replaceAccount(with account: Account, _ db: SQLContext) throws {
+        for table in ["account", "memberships"] { try db.exec(sql: "DELETE FROM \(table)") }
+        try db.insert("account", [.text(account.pid), .text(account.username), SQLValue(account.photoUrl)])
+        for membership in account.memberships {
+            try db.insert("memberships", [.text(membership.artistSlug), .long(membership.postAsArtist ? 1 : 0)])
+        }
+    }
+
+    func ownNameSlugs(of pid: String) async -> Set<String> {
+        await read { db in
+            let rows = try db.selectAll(sql: "SELECT artist_slug FROM own_names WHERE pid = ?", parameters: [.text(pid)])
+            return Set(rows.map { $0[0].textValue! })
+        } ?? []
+    }
+
+    func save(ownNameSlugs: Set<String>, of pid: String) {
+        write { db in
+            try db.exec(sql: "DELETE FROM own_names WHERE pid = ?", parameters: [.text(pid)])
+            for slug in ownNameSlugs { try db.insert("own_names", [.text(pid), .text(slug)]) }
+        }
+    }
+
+    /// Keeps `own_names`. Without them, a user who must sign in again would post as the artist without noticing it.
     func clear() {
         write { db in
-            for table in ["account", "pins", "chats"] { try db.exec(sql: "DELETE FROM \(table)") }
+            for table in ["account", "memberships", "pins", "chats"] { try db.exec(sql: "DELETE FROM \(table)") }
             try? FileManager.default.removeItem(at: PhotoFiles.folder)
         }
     }
@@ -176,13 +216,15 @@ extension Store {
             let state = chat.readState
             try db.exec(
                 sql: """
-                    UPDATE chats SET name = ?, photo_url = ?, is_muted = ?, draft = ?, has_history = ?, gap_id = ?,
-                    membership_id = ?, read_at = ?, unread_count = ?, mention_count = ?, first_unread_id = ?
+                    UPDATE chats SET name = ?, photo_url = ?, artist_slug = ?, artist_name = ?, is_muted = ?, draft = ?,
+                    has_history = ?, gap_id = ?, membership_id = ?, read_at = ?, unread_count = ?, mention_count = ?,
+                    first_unread_id = ?
                     WHERE slug = ?
                     """,
                 parameters: [
-                    .text(chat.name), SQLValue(chat.photoURL?.absoluteString), .long(chat.isMuted ? 1 : 0),
-                    .text(chat.draft), .long(chat.hasHistory ? 1 : 0), SQLValue(chat.gapID),
+                    .text(chat.name), SQLValue(chat.photoURL?.absoluteString), SQLValue(chat.artist?.slug),
+                    SQLValue(chat.artist?.name), .long(chat.isMuted ? 1 : 0), .text(chat.draft),
+                    .long(chat.hasHistory ? 1 : 0), SQLValue(chat.gapID),
                     SQLValue(state?.membershipId), SQLValue(state?.readAt.timeIntervalSinceReferenceDate),
                     SQLValue(state?.unreadCount), SQLValue(state?.mentionCount), SQLValue(state?.firstUnreadId),
                     .text(chat.slug),
@@ -236,7 +278,8 @@ extension Store {
             }
             return try db.selectAll(sql: """
                 SELECT slug, person_pid, name, photo_url, is_muted, draft, has_history, gap_id,
-                membership_id, read_at, unread_count, mention_count, first_unread_id FROM chats
+                membership_id, read_at, unread_count, mention_count, first_unread_id, artist_slug, artist_name
+                FROM chats
                 """).map { row in
                     let slug = row[0].textValue!
                     let state = row[8].textValue.map {
@@ -244,9 +287,10 @@ extension Store {
                             membershipId: $0, readAt: row[9].date!, unreadCount: row[10].int, mentionCount: row[11].int,
                             firstUnreadId: row[12].textValue)
                     }
+                    let artist = row[13].textValue.map { ChatArtist(slug: $0, name: row[14].textValue!) }
                     let chat = ChatRecord(
                         slug: slug, personPID: row[1].textValue, name: row[2].textValue!, photoURL: row[3].url,
-                        isMuted: row[4].int == 1, draft: row[5].textValue!, hasHistory: row[6].int == 1,
+                        artist: artist, isMuted: row[4].int == 1, draft: row[5].textValue!, hasHistory: row[6].int == 1,
                         gapID: row[7].textValue, readState: state)
                     return (chat, messages[slug] ?? [], draftPhotos[slug] ?? [])
                 }
@@ -284,7 +328,7 @@ extension Store {
             SQLValue(message.photo?.url), SQLValue(message.photo?.width), SQLValue(message.photo?.height),
             SQLValue(message.post?.kind), SQLValue(message.post?.title), SQLValue(message.post?.lang),
             SQLValue(message.post?.lines), SQLValue(failure), SQLValue(message.photo?.thumbnailUrl),
-            SQLValue(message.photo?.file),
+            SQLValue(message.photo?.file), .long(message.asArtist ? 1 : 0),
         ])
         for pid in message.mentions { try db.insert("mentions", [id, .text(pid)]) }
         for (pid, reaction) in message.reactions ?? [:] { try db.insert("reactions", [id, .text(pid), .text(reaction)]) }
@@ -339,7 +383,7 @@ extension Store {
         for row in try db.selectAll(sql: """
             SELECT id, slug, type, pid, nick, content, created_at, last_modified_at, event_type,
             photo_url, photo_width, photo_height, post_kind, post_title, post_lang, post_lines, failure,
-            photo_thumbnail_url, photo_file
+            photo_thumbnail_url, photo_file, as_artist
             FROM messages ORDER BY slug, created_at, id
             """) {
             let id = row[0].textValue!
@@ -354,7 +398,7 @@ extension Store {
                     MarkdownPost(kind: $0, title: row[13].textValue, lang: row[14].textValue, lines: row[15].int)
                 },
                 cards: cards[id] ?? [], reactions: reactions[id] ?? [:],
-                delivery: row[16].textValue.map { .failed($0) }))
+                delivery: row[16].textValue.map { .failed($0) }, asArtist: row[19].int == 1))
         }
         return messages
     }

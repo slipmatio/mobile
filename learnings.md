@@ -272,6 +272,14 @@ The error is in a `_Bridge.swift` file. A type in an `#if SKIP` block has a clos
 
 `compositingGroup` does not help inside `glassEffect`. Use `drawingGroup`.
 
+## iOS: a menu or an avatar in a glass bar
+
+- A `Menu` inside a view with `glassEffect` turns that whole view into the menu when it opens. Put
+  the menu in an `overlay` after `glassEffect`.
+- A part of a `safeAreaBar` that is not glass makes iOS blur the end of the content behind the bar,
+  also in lists that lie over that content. `scrollEdgeEffectHidden(true, for: .bottom)` stops it.
+- A menu shows only an `Image` as an icon, no other view. Draw the view with `ImageRenderer`.
+
 ## Android: a text field loses the focus
 
 It happens when an `if` before the field in the same stack adds or removes a view: Skip then makes

@@ -69,7 +69,7 @@ struct ChatView: View {
     /// How much of the messages the event covers.
     private var topInset: CGFloat { max(0, headerHeight - barHeight) }
 
-    private var event: Event? { chat.artistSlug.flatMap(events.event) }
+    private var event: Event? { chat.artist.flatMap { events.event(of: $0.slug) } }
 
     /// Lies over the messages. As an inset of the safe area, it would move them when it comes and goes.
     private var eventHeader: some View {
@@ -108,7 +108,7 @@ struct ChatView: View {
         } else if chat.hasHistory, !chat.messages.isEmpty {
             MessageList(
                 chat: chat, topInset: topInset, openPhoto: { photo = PhotoItem(url: $0) },
-                openProfile: { open(.profile(pid: $0)) }, openPost: { open(.post($0)) })
+                openProfile: { open(.profile(pid: $0)) }, openPost: { open(.post($0, in: chat)) })
         } else {
             VStack(spacing: 12) {
                 if let problem, !chat.hasHistory {
@@ -270,7 +270,9 @@ private extension View {
     /// Puts a bar under the messages, which scroll behind it.
     @ViewBuilder func chatBar(@ViewBuilder _ bar: () -> some View) -> some View {
         if #available(iOS 26, macOS 26, *) {
-            safeAreaBar(edge: .bottom, spacing: 0, content: bar)
+            // The avatar in the composer is not glass, so iOS would blur the end of the messages and the completions.
+            scrollEdgeEffectHidden(true, for: .bottom)
+                .safeAreaBar(edge: .bottom, spacing: 0, content: bar)
         } else {
             safeAreaInset(edge: .bottom, spacing: 0) {
                 bar().background(Theme.background)

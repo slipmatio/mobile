@@ -82,19 +82,17 @@ struct MessageRow: View {
     }
 
     @ViewBuilder private var avatar: some View {
-        if message.isArtist {
-            Avatar(photoURL: chat.photoURL, initials: Avatar.initials(of: message.nick), colorKey: message.nick, size: 34)
-        } else {
+        let avatar = Avatar(writerOf: message, in: chat, chats, size: 34)
+        if chat.leadsToProfile(message) {
             Button {
                 openProfile(message.pid)
             } label: {
-                Avatar(
-                    photoURL: chats.profiles[message.pid]?.photo, initials: Avatar.initials(of: message.nick),
-                    colorKey: message.pid, size: 34)
+                avatar
             }
             .buttonStyle(.plain)
-            .allowsHitTesting(message.leadsToProfile)
             .accessibilityLabel(Text(message.nick))
+        } else {
+            avatar
         }
     }
 
@@ -117,10 +115,10 @@ struct MessageRow: View {
 }
 
 extension MessageRow.Item {
-    static func items(_ messages: [ChatMessage], firstUnreadID: String?, ownPID: String) -> [Self] {
+    @MainActor static func items(of chat: Chat, firstUnreadID: String?, ownPID: String) -> [Self] {
         let calendar = Calendar.current
         var items: [Self] = []
-        for message in messages {
+        for message in chat.messages {
             var item = Self(message: message, isOwn: message.pid == ownPID && !message.isSystem)
             item.isFirstUnread = message.id == firstUnreadID
             let previous = items.last?.message
@@ -128,7 +126,9 @@ extension MessageRow.Item {
                 item.day = dayName(message.createdAt)
             }
             if let previous, item.day == nil, !item.isFirstUnread, !previous.isSystem, !message.isSystem,
-               previous.pid == message.pid, previous.isArtist == message.isArtist,
+               previous.pid == message.pid, chat.isFromArtist(previous) == chat.isFromArtist(message),
+               // Below a "/me" message, which has no name above it, an artist's message would look like one of the member.
+               !(previous.isAction && chat.isFromArtist(previous)),
                message.createdAt.timeIntervalSince(previous.createdAt) < 300 {
                 item.startsGroup = false
                 items[items.count - 1].endsGroup = false

@@ -31,21 +31,27 @@ struct RemotePhoto: View {
 
     var body: some View {
         ZStack {
-            if let image = loaded ?? Self.cache.object(forKey: cacheKey) {
+            if let image = loaded ?? Self.cache.object(forKey: Self.key(url, maxPixels)) {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
             }
         }
         .task {
-            guard Self.cache.object(forKey: cacheKey) == nil, let image = await Self.load(url, maxPixels: maxPixels)
-            else { return }
-            Self.cache.setObject(image, forKey: cacheKey)
-            withAnimation(.easeOut(duration: 0.15)) { loaded = image }
+            guard Self.cache.object(forKey: Self.key(url, maxPixels)) == nil else { return }
+            await Self.prepare(url, maxPixels: maxPixels)
+            withAnimation(.easeOut(duration: 0.15)) { loaded = Self.cache.object(forKey: Self.key(url, maxPixels)) }
         }
     }
 
-    private var cacheKey: NSString { "\(maxPixels) \(url)" as NSString }
+    /// Loads the photo, so that the view shows it at once.
+    static func prepare(_ url: URL, maxPixels: Int) async {
+        guard cache.object(forKey: key(url, maxPixels)) == nil, let image = await load(url, maxPixels: maxPixels)
+        else { return }
+        cache.setObject(image, forKey: key(url, maxPixels))
+    }
+
+    private static func key(_ url: URL, _ maxPixels: Int) -> NSString { "\(maxPixels) \(url)" as NSString }
 
     @concurrent private static func load(_ url: URL, maxPixels: Int) async -> CGImage? {
         guard let (data, _) = try? await URLSession.shared.data(from: url),

@@ -12,21 +12,24 @@ struct ComposerField: View {
     /// The mentions and the command, as UTF-16 offsets.
     let highlights: [Range<Int>]
     let prompt: String
+    /// The space before the text.
+    let inset: CGFloat
     let pastePhotos: ([PhotoLoader]) -> Void
 
     #if os(iOS)
     var body: some View {
-        ComposerTextView(text: $text, caret: $caret, highlights: highlights, pastePhotos: pastePhotos)
+        ComposerTextView(text: $text, caret: $caret, highlights: highlights, prompt: prompt, pastePhotos: pastePhotos)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(prompt)
                         .font(.system(size: 17))
                         .foregroundStyle(Color(uiColor: .placeholderText))
+                        .lineLimit(1)
                         .accessibilityHidden(true)
                         .allowsHitTesting(false)
                 }
             }
-            .padding(.leading, 16)
+            .padding(.leading, inset)
             .padding(.vertical, 10)
     }
     #else
@@ -35,7 +38,8 @@ struct ComposerField: View {
     var body: some View {
         TextField(prompt, text: $text, selection: selection, axis: .vertical)
             .textFieldStyle(.plain)
-            .lineLimit(6)
+            // The prompt has the same limit, and a long name must not wrap.
+            .lineLimit(text.isEmpty ? 1 : 6)
             .font(.system(size: 17))
             .foregroundStyle(.white)
             .focused($isFocused)
@@ -43,7 +47,7 @@ struct ComposerField: View {
                 if !isFocused { caret = nil }
             }
             #if os(Android)
-            .textFieldContentPadding(top: 10, leading: 16, bottom: 10, trailing: 0)
+            .textFieldContentPadding(top: 10, leading: inset, bottom: 10, trailing: 0)
             .composeModifier {
                 HighlightModifier(highlights: highlights.flatMap { [$0.lowerBound, $0.upperBound] }, hex: Theme.linkHex) {
                     caret = $0 < 0 ? nil : $0
@@ -99,6 +103,7 @@ private struct ComposerTextView: UIViewRepresentable {
     @Binding var text: String
     @Binding var caret: Int?
     let highlights: [Range<Int>]
+    let prompt: String
     let pastePhotos: ([PhotoLoader]) -> Void
 
     private static let font = UIFont.systemFont(ofSize: 17)
@@ -115,7 +120,6 @@ private struct ComposerTextView: UIViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.isScrollEnabled = false
-        view.accessibilityLabel = "Message"
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return view
     }
@@ -123,6 +127,7 @@ private struct ComposerTextView: UIViewRepresentable {
     func updateUIView(_ view: PastingTextView, context: Context) {
         context.coordinator.field = self
         view.pastePhotos = pastePhotos
+        view.accessibilityLabel = prompt
         if view.text != text {
             context.coordinator.isUpdating = true
             view.text = text

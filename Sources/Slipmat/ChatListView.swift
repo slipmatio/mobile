@@ -7,14 +7,14 @@ enum ChatScreen: Hashable, Identifiable {
     case chat(Chat)
     case channelInfo(Chat)
     case profile(pid: String)
-    case post(ChatMessage)
+    case post(ChatMessage, in: Chat)
 
     var id: String {
         switch self {
         case .chat(let chat): "chat/\(chat.id)"
         case .channelInfo(let chat): "info/\(chat.id)"
         case .profile(let pid): "profile/\(pid)"
-        case .post(let message): "post/\(message.id)"
+        case .post(let message, _): "post/\(message.id)"
         }
     }
 
@@ -57,8 +57,8 @@ struct ChatListView: View {
                     case .profile(let pid):
                         let isFromDirectChat = path.prefix { $0 != screen }.contains { $0.chat?.personPID == pid }
                         ProfileView(pid: pid, isFromDirectChat: isFromDirectChat, open: open)
-                    case .post(let message):
-                        PostView(message: message)
+                    case .post(let message, let chat):
+                        PostView(message: message, chat: chat)
                     }
                 }
         }
@@ -180,9 +180,7 @@ struct ChatListView: View {
                 Task { await session.signOut() }
             }
         } label: {
-            Avatar(
-                photoURL: chats.account.photoUrl.flatMap { URL(string: $0) },
-                initials: Avatar.initials(of: chats.account.username), colorKey: chats.account.pid, size: 36)
+            Avatar(chats.account, size: 36)
         }
         .accessibilityLabel("Account")
     }
@@ -318,7 +316,7 @@ struct ChatRow: View {
     }
 
     private func isOwn(_ message: ChatMessage) -> Bool {
-        message.pid == chats.account.pid && !message.isArtist
+        message.pid == chats.account.pid && !chat.isFromArtist(message)
     }
 
     private static func time(of date: Date) -> String {

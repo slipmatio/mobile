@@ -6,6 +6,7 @@ import SkipFuse
 struct ChatSummary: Decodable {
     struct Artist: Decodable {
         let slug: String
+        let name: String
         let photoUrl: String?
     }
 
@@ -23,6 +24,11 @@ struct ChatSummary: Decodable {
     let artist: Artist?
     let dmOtherUser: Person?
     let lastMessage: ChatMessage?
+}
+
+struct ChatArtist: Equatable {
+    let slug: String
+    let name: String
 }
 
 /// What a channel is about, and who is in it.
@@ -61,8 +67,8 @@ struct DraftPhoto: Identifiable {
     let personPID: String?
     private(set) var name = "" { didSet { save() } }
     private(set) var photoURL: URL? { didSet { save() } }
-    /// The artist whose events the chat shows. The chat of an artist's crew has none.
-    private(set) var artistSlug: String?
+    /// The artist whose channel this is. The chat of an artist's crew has none.
+    private(set) var artist: ChatArtist? { didSet { save() } }
     var isMuted = false { didSet { save() } }
     private(set) var messages: [ChatMessage] = [] { didSet { store.save(messages, replacing: oldValue, in: slug) } }
     private(set) var readState: ReadState? { didSet { save() } }
@@ -106,6 +112,21 @@ struct DraftPhoto: Identifiable {
         return urls.filter { seen.insert($0).inserted }.prefix(20).map { PhotoItem(url: $0) }
     }
 
+    /// Whether a member posted the message as the artist. It then has the PID of the member and the name of the artist.
+    func isFromArtist(_ message: ChatMessage) -> Bool {
+        switch message.type {
+        case "ARTIST": true
+        // These keep their type.
+        case "ACTION", "MARKDOWN": message.nick == artist?.name
+        default: false
+        }
+    }
+
+    /// The name of an artist does not tell which member wrote the message, and a deleted account has no profile.
+    func leadsToProfile(_ message: ChatMessage) -> Bool {
+        !isFromArtist(message) && message.pid != "deleted_user"
+    }
+
     init(_ summary: ChatSummary, store: Store) {
         slug = summary.slug
         personPID = summary.dmOtherUser?.pid
@@ -121,6 +142,7 @@ struct DraftPhoto: Identifiable {
         saved = record
         _name = record.name
         _photoURL = record.photoURL
+        _artist = record.artist
         _isMuted = record.isMuted
         _messages = messages
         _readState = record.readState
@@ -134,8 +156,8 @@ struct DraftPhoto: Identifiable {
 
     private func save() {
         let record = ChatRecord(
-            slug: slug, personPID: personPID, name: name, photoURL: photoURL, isMuted: isMuted, draft: draft,
-            hasHistory: hasHistory, gapID: gapID, readState: readState)
+            slug: slug, personPID: personPID, name: name, photoURL: photoURL, artist: artist, isMuted: isMuted,
+            draft: draft, hasHistory: hasHistory, gapID: gapID, readState: readState)
         guard record != saved else { return }
         saved = record
         store.save(record)
@@ -144,7 +166,7 @@ struct DraftPhoto: Identifiable {
     func update(_ summary: ChatSummary, readState: ReadState?) {
         name = summary.dmOtherUser?.nick ?? summary.name
         photoURL = (summary.dmOtherUser?.photoUrl ?? summary.artist?.photoUrl).flatMap { URL(string: $0) }
-        artistSlug = summary.flavor == "artist" ? summary.artist?.slug : nil
+        artist = summary.flavor == "artist" ? summary.artist.map { ChatArtist(slug: $0.slug, name: $0.name) } : nil
         isMuted = summary.notificationsMuted ?? false
         self.readState = readState
         if let last = summary.lastMessage {

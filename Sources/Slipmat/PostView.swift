@@ -4,6 +4,7 @@ import SwiftUI
 struct PostView: View {
     @Environment(ChatSession.self) private var chats
     let message: ChatMessage
+    let chat: Chat
     @State private var problem: String?
 
     var body: some View {
@@ -60,9 +61,7 @@ struct PostView: View {
 
     private var author: some View {
         HStack(spacing: 10) {
-            Avatar(
-                photoURL: chats.profiles[message.pid]?.photo, initials: Avatar.initials(of: message.nick),
-                colorKey: message.pid, size: 38)
+            Avatar(writerOf: message, in: chat, chats, size: 38)
             VStack(alignment: .leading, spacing: 1) {
                 Text(message.nick)
                     .font(.system(size: 16, weight: .semibold))

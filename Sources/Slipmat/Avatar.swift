@@ -22,8 +22,7 @@ struct Avatar: View {
                     .foregroundStyle(.white)
             }
             if let photoURL {
-                // Two sizes only, so that the cache has few copies. The small one is sharp at 64 points on a 3x screen.
-                RemotePhoto(url: photoURL, maxPixels: size > 64 ? 384 : 192)
+                RemotePhoto(url: photoURL, maxPixels: maxPixels)
                     .id(photoURL)
             }
         }
@@ -31,6 +30,19 @@ struct Avatar: View {
         .clipShape(Circle())
         .accessibilityHidden(true)
     }
+
+    /// Two sizes only, so that the cache has few copies. The small one is sharp at 64 points on a 3x screen.
+    private var maxPixels: Int { size > 64 ? 384 : 192 }
+
+    #if !os(Android)
+    /// The avatar for a menu, which shows no other views than images.
+    func image() async -> Image? {
+        if let photoURL { await RemotePhoto.prepare(photoURL, maxPixels: maxPixels) }
+        let renderer = ImageRenderer(content: self)
+        renderer.scale = 3
+        return renderer.cgImage.map { Image(decorative: $0, scale: 3) }
+    }
+    #endif
 
     static func initials(of name: String) -> String {
         let words = name.split(separator: " ")
@@ -42,6 +54,28 @@ struct Avatar: View {
 extension Avatar {
     init(_ person: Profile, size: CGFloat) {
         self.init(photoURL: person.photo, initials: Self.initials(of: person.nick), colorKey: person.pid, size: size)
+    }
+
+    init(_ account: Account, size: CGFloat) {
+        self.init(
+            photoURL: account.photoUrl.flatMap { URL(string: $0) }, initials: Self.initials(of: account.username),
+            colorKey: account.pid, size: size)
+    }
+
+    /// The artist whose channel a chat is.
+    @MainActor init(artist name: String, of chat: Chat, size: CGFloat) {
+        self.init(photoURL: chat.photoURL, initials: Self.initials(of: name), colorKey: name, size: size)
+    }
+
+    /// The person or the artist who wrote a message.
+    @MainActor init(writerOf message: ChatMessage, in chat: Chat, _ chats: ChatSession, size: CGFloat) {
+        if chat.isFromArtist(message) {
+            self.init(artist: message.nick, of: chat, size: size)
+        } else {
+            self.init(
+                photoURL: chats.profiles[message.pid]?.photo, initials: Self.initials(of: message.nick),
+                colorKey: message.pid, size: size)
+        }
     }
 }
 

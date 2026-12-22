@@ -133,7 +133,7 @@ struct MessageList: View {
     }
 
     private var rows: [MessageRow.Item] {
-        MessageRow.Item.items(chat.messages, firstUnreadID: firstUnreadID, ownPID: chats.account.pid)
+        MessageRow.Item.items(of: chat, firstUnreadID: firstUnreadID, ownPID: chats.account.pid)
     }
 
     /// The message where the list opens.

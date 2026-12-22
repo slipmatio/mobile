@@ -4,9 +4,19 @@ import SkipFuse
 import SkipKeychain
 
 struct Account: Decodable {
+    /// The part of the user in the team of an artist.
+    struct Membership: Decodable {
+        let artistSlug: String
+        let postAsArtist: Bool
+    }
+
     let pid: String
     let username: String
     let photoUrl: String?
+    let memberships: [Membership]
+
+    /// The name beside the name of an artist, which is often the same as the username.
+    var handle: String { "@\(username)" }
 }
 
 @MainActor @Observable final class Session {
@@ -50,10 +60,8 @@ struct Account: Decodable {
             let api = API(key: key)
             if let account = await store.account() {
                 state = .signedIn(api, account)
-                // For the next start. The chat reports a key that the server refuses.
-                if let account = try? await loadAccount(api), case .signedIn = state { store.save(account) }
             } else {
-                let account = try await loadAccount(api)
+                let account = try await api.account()
                 store.save(account)
                 state = .signedIn(api, account)
             }
@@ -170,10 +178,6 @@ struct Account: Decodable {
         throw expired
     }
 
-    private func loadAccount(_ api: API) async throws -> Account {
-        try await API.decode(api.get("account/hello/"))
-    }
-
     /// Also deletes the chats of the account.
     private func deleteKey() throws {
         try keychain("Could not remove your saved session.") {
@@ -192,8 +196,12 @@ struct Account: Decodable {
     }
 }
 
-private extension API {
-    func revoke() async throws {
+extension API {
+    func account() async throws -> Account {
+        try await Self.decode(get("account/hello/"))
+    }
+
+    fileprivate func revoke() async throws {
         _ = try await post("auth/app/revoke/", [String: String]())
     }
 }

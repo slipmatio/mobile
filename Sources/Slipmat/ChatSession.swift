@@ -9,7 +9,7 @@ import SwiftUI
 
 /// All chats of the user, kept up to date over one WebSocket that reconnects when it drops.
 @MainActor @Observable final class ChatSession {
-    let account: Account
+    private(set) var account: Account
     let events: EventStore
     private(set) var isConnected = false
     private(set) var pinnedSlugs: [String] = [] { didSet { store.save(pins: pinnedSlugs) } }
@@ -19,6 +19,9 @@ import SwiftUI
     private(set) var posts: [String: Post] = [:]
     /// Grows each time the chats load. An open chat must then load its messages again, because it can have missed some.
     private(set) var loadCount = 0
+
+    /// The artists in whose channels the user posts under their own name, by slug.
+    private(set) var ownNameSlugs: Set<String> = []
 
     private var chats: [Chat] = []
     /// The people whose messages the user does not see: those whom they have blocked, and those whom they ignore.
@@ -85,6 +88,7 @@ import SwiftUI
 
     /// Shows the chats from the last time that the app ran.
     private func restore() async {
+        ownNameSlugs = await store.ownNameSlugs(of: account.pid)
         let saved = await store.chats()
         guard !saved.isEmpty else { return }
         pinnedSlugs = await store.pins()
@@ -98,12 +102,13 @@ import SwiftUI
         if text.hasPrefix("/"), action == nil || !photos.isEmpty {
             throw Failure(errorDescription: "A \(photos.isEmpty ? "message" : "caption") cannot start with a slash.")
         }
+        let artist = speakingArtist(in: chat)
         let messages = if photos.isEmpty {
-            [ChatMessage(sending: action ?? text, isAction: action != nil, from: account)]
+            [ChatMessage(sending: action ?? text, isAction: action != nil, from: account, as: artist)]
         } else {
             // The text comes below all the photos, as in the composer.
             photos.indices.map {
-                ChatMessage(sending: $0 == photos.count - 1 ? text : "", photo: photos[$0], from: account)
+                ChatMessage(sending: $0 == photos.count - 1 ? text : "", photo: photos[$0], from: account, as: artist)
             }
         }
         chat.merge(messages)
@@ -125,6 +130,10 @@ import SwiftUI
             }
             guard !Task.isCancelled else { return }
             do {
+                // Slipmat would post it under the name of the user.
+                if message.asArtist, !canPostAsArtist(in: chat) {
+                    throw Failure(errorDescription: "You can no longer post as \(message.nick).")
+                }
                 if let photo = message.photo?.source {
                     try await chat.setUploaded(upload(photo, with: message, to: chat), of: message.id)
                 } else {
@@ -148,14 +157,19 @@ import SwiftUI
             let id: String
             let contentRaw: String
             let type: String?
-            let asUser = true
+            let asUser: Bool
         }
-        _ = try await api.post(
-            "chat/channels/\(chat.slug)/messages/", Body(id: message.id, contentRaw: message.text, type: message.type))
+        // Slipmat sets the type `ARTIST` itself.
+        let body = Body(
+            id: message.id, contentRaw: message.text, type: message.isAction ? message.type : nil,
+            asUser: !message.asArtist)
+        _ = try await api.post("chat/channels/\(chat.slug)/messages/", body)
     }
 
     private func upload(_ photo: URL, with message: ChatMessage, to chat: Chat) async throws -> ChatMessage.Photo {
-        let fields = ["channel_slug": chat.slug, "id": message.id, "message": message.text, "as_user": "true"]
+        let fields = [
+            "channel_slug": chat.slug, "id": message.id, "message": message.text, "as_user": "\(!message.asArtist)",
+        ]
         return try await API.decode(api.upload("uploads/chat/", fields: fields, photo: photo) { part in
             Task { @MainActor in
                 if message.id == chat.sends.first?.id { chat.uploadProgress[message.id] = part }
@@ -351,7 +365,12 @@ import SwiftUI
             let pinnedChannelSlugs: [String]?
             let ignoredPids: [String]?
         }
+        async let currentAccount = try? api.account()
         let reply: Reply = try await API.decode(api.post("chat/bootstrap/", [String: String]()))
+        if let currentAccount = await currentAccount {
+            account = currentAccount
+            store.update(currentAccount)
+        }
         ignoredPIDs = Set(reply.ignoredPids ?? [])
         let loaded = (reply.channels ?? []).filter { $0.isHidden != true && $0.flavor != "event" }.map { summary in
             // An open chat view holds its chat, so keep the object.
@@ -444,6 +463,26 @@ import SwiftUI
             chat.countUnread(message)
         }
         if chat.hasHistory { await learnProfiles(of: [message]) }
+    }
+}
+
+/// Who speaks when the user posts.
+extension ChatSession {
+    func canPostAsArtist(in chat: Chat) -> Bool {
+        account.memberships.contains { $0.postAsArtist && $0.artistSlug == chat.artist?.slug }
+    }
+
+    /// The artist in whose name the user posts now, or `nil` if it is their own name.
+    func speakingArtist(in chat: Chat) -> ChatArtist? {
+        guard let artist = chat.artist, canPostAsArtist(in: chat), !ownNameSlugs.contains(artist.slug) else { return nil }
+        return artist
+    }
+
+    /// Slipmat does not remember the choice, so this device does.
+    func post(asArtist: Bool, in chat: Chat) {
+        guard let slug = chat.artist?.slug else { return }
+        if asArtist { ownNameSlugs.remove(slug) } else { ownNameSlugs.insert(slug) }
+        store.save(ownNameSlugs: ownNameSlugs, of: account.pid)
     }
 }
 

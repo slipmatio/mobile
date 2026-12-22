@@ -82,7 +82,7 @@ struct MessageComposer: View {
             HStack(alignment: .bottom, spacing: 0) {
                 ComposerField(
                     text: $chat.draft, caret: $caret, highlights: chats.mentionRanges(in: chat) + commandRange,
-                    prompt: chat.draftPhotos.isEmpty ? "Message" : "Add a caption", pastePhotos: attach)
+                    prompt: prompt, inset: canPostAsArtist ? 46 : 16, pastePhotos: attach)
                 Button(action: send) {
                     sendSymbol
                         .frame(width: 34, height: 34)
@@ -93,12 +93,30 @@ struct MessageComposer: View {
                 .disabled(!canSend || isRunning)
                 .opacity(isEmpty ? 0 : 1)
                 .animation(.easeOut(duration: 0.15), value: isEmpty)
-                .accessibilityLabel("Send")
+                .accessibilityLabel(Text(canPostAsArtist ? "Send as \(speaker)" : "Send"))
                 .padding(4)
             }
             .frame(minHeight: 42)
         }
         .composerField()
+        // Not in the glass, or the whole field turns into the menu.
+        .overlay(alignment: .bottomLeading) {
+            if canPostAsArtist, let artist = chat.artist {
+                SpeakerMenu(chat: chat, artist: artist)
+                    .padding(4)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: canPostAsArtist)
+    }
+
+    private var canPostAsArtist: Bool { chats.canPostAsArtist(in: chat) }
+
+    private var speaker: String { chats.speakingArtist(in: chat)?.name ?? chats.account.handle }
+
+    private var prompt: String {
+        guard canPostAsArtist else { return chat.draftPhotos.isEmpty ? "Message" : "Add a caption" }
+        return "\(chat.draftPhotos.isEmpty ? "Message" : "Caption") as \(speaker)"
     }
 
     private var sendSymbol: some View {

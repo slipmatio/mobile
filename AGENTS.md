@@ -17,7 +17,7 @@ Pre-alpha.
   - [x] Photo uploads
   - [x] Slash commands
   - [x] Artist chat header
-  - [ ] Post as Artist/User for artist channels
+  - [x] Post as Artist/User for artist channels
 - [ ] Events
   - [ ] Upcoming / live event list
   - [ ] Song requests

@@ -64,7 +64,7 @@ struct MessageBubble: View {
     private var isTextOnly: Bool { message.photo == nil && !hasCards }
 
     /// An action starts with the name of its actor, so it needs no name above it.
-    private var hasName: Bool { showsName && !message.isAction && (!row.isOwn || message.isArtist) }
+    private var hasName: Bool { showsName && !message.isAction && (!row.isOwn || chat.isFromArtist(message)) }
 
     private var name: some View {
         Button {
@@ -76,12 +76,12 @@ struct MessageBubble: View {
                 .lineLimit(1)
         }
         .buttonStyle(.plain)
-        .allowsHitTesting(message.leadsToProfile)
+        .allowsHitTesting(chat.leadsToProfile(message))
     }
 
     private var nameColor: Color {
         if row.isOwn { return .white }
-        return message.isArtist ? Theme.link : Theme.nameColor(message.pid)
+        return chat.isFromArtist(message) ? Theme.link : Theme.nameColor(message.pid)
     }
 
     private var shape: UnevenRoundedRectangle {
