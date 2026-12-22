@@ -36,11 +36,11 @@ extension Chat {
 }
 
 struct ChatListView: View {
+    @Binding var path: [ChatScreen]
     @Environment(Session.self) private var session
     @Environment(ChatSession.self) private var chats
     @State private var search = ""
     @State private var problem: String?
-    @State private var path: [ChatScreen] = []
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -52,6 +52,8 @@ struct ChatListView: View {
                     switch screen {
                     case .chat(let chat):
                         ChatView(chat: chat, open: open)
+                            // A tapped notification can put one chat in the place of another.
+                            .id(chat.slug)
                     case .channelInfo(let chat):
                         ChannelInfoView(chat: chat) { open(.profile(pid: $0)) }
                     case .profile(let pid):

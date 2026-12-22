@@ -13,6 +13,7 @@ local.properties
 .android/
 .kotlin/
 Android/app/keystore.jks
+Android/app/google-services.json
 .env
 
 xcodebuild*.log

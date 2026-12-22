@@ -178,12 +178,13 @@ struct Account: Decodable {
         throw expired
     }
 
-    /// Also deletes the chats of the account.
+    /// Also deletes the chats of the account, and ends its notifications.
     private func deleteKey() throws {
         try keychain("Could not remove your saved session.") {
             try Keychain.shared.removeValue(forKey: Self.keyName)
         }
         store.clear()
+        Push.shared.stop()
     }
 
     private func keychain<Value>(_ failure: String, _ action: () throws -> Value) throws -> Value {

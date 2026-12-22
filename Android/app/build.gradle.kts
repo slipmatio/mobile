@@ -4,6 +4,12 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.android.application)
     id("skip-build-plugin")
+    id("com.google.gms.google-services") version "4.6.0" apply false
+}
+
+// The config of the Firebase project is private. Without it, the app gets no push notifications.
+if (file("google-services.json").isFile) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 skip {

@@ -8,8 +8,12 @@ struct MainView: View {
 
     @Environment(Session.self) private var session
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    let api: API
     @State var chats: ChatSession
+    @State private var push = Push.shared
     @State private var tab = Tab.chat
+    @State private var chatPath: [ChatScreen] = []
     @State private var width = WindowWidthKey.defaultValue
 
     var body: some View {
@@ -18,7 +22,7 @@ struct MainView: View {
                 .tabItem { SymbolLabel("Events", symbol: "waveform") }
                 .badge(chats.events.live.count)
                 .tag(Tab.events)
-            ChatListView()
+            ChatListView(path: $chatPath)
                 .tabItem { SymbolLabel("Chat", symbol: "bubble.left.fill") }
                 .badge(chats.unreadCount)
                 .tag(Tab.chat)
@@ -45,6 +49,20 @@ struct MainView: View {
         .onChange(of: tab) {
             if tab == .events { chats.events.refresh() }
         }
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await push.start(api) }
+        }
+        .onChange(
+            of: TapState(tap: push.tapped, loadCount: chats.loadCount, isConnected: chats.isConnected), initial: true
+        ) {
+            openTapped()
+        }
+        .onChange(of: openChatSlug, initial: true) { push.openChatSlug = openChatSlug }
+        .onChange(of: chats.readTimes, initial: true) { push.removeRead(chats.readTimes) }
+        // The saved chats can be older than the last notification, which has set the badge.
+        .onChange(of: chats.isConnected ? chats.badgeCount : nil) {
+            if chats.isConnected { push.setBadge(chats.badgeCount) }
+        }
         // The system closes sockets in the background, so reconnect at once when the app returns.
         .task(id: scenePhase == .background) {
             guard scenePhase != .background else { return }
@@ -56,9 +74,37 @@ struct MainView: View {
         }
     }
 
+    private var openChatSlug: String? {
+        guard scenePhase != .background, tab == .chat, case .chat(let chat) = chatPath.last else { return nil }
+        return chat.slug
+    }
+
+    /// Opens what the user tapped. A chat can take a moment to load after the app starts.
+    private func openTapped() {
+        guard let tap = push.tapped else { return }
+        if let chat = tap.chatSlug.flatMap(chats.chat) {
+            Keyboard.close()
+            tab = .chat
+            chatPath = [.chat(chat)]
+        } else if tap.chatSlug == nil || chats.isConnected {
+            if let page = tap.page { openURL(page) }
+        } else {
+            return
+        }
+        push.tapped = nil
+        if let id = tap.notificationID { push.markRead(id, api) }
+    }
+
     private var hasRSVPProblem: Binding<Bool> {
         Binding(get: { chats.events.rsvpProblem != nil }, set: { if !$0 { chats.events.rsvpProblem = nil } })
     }
+}
+
+/// What decides whether the app can open a notification that the user tapped.
+private struct TapState: Equatable {
+    let tap: Push.Tap?
+    let loadCount: Int
+    let isConnected: Bool
 }
 
 private struct WindowWidthKey: EnvironmentKey {

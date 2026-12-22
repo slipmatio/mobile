@@ -341,3 +341,28 @@ timestamp with fractions, use `Date.ISO8601FormatStyle(includingFractionalSecond
 ## `axe tap` does not change a `Toggle`
 
 The touch is too short. Use `axe touch --down --up --delay 0.15`.
+
+## Test a push notification without Apple or Google
+
+- iOS: `xcrun simctl push booted io.slipmat.mobile payload.json`. This does not start a notification
+  service extension, so only a push from Apple shows the photo of the sender.
+- Android: send the data to the receiver of Firebase, after `adb root`. The app must be closed with
+  `am kill`, because Android sends nothing to an app after `am force-stop`.
+
+  ```bash
+  adb shell am broadcast -a com.google.android.c2dm.intent.RECEIVE \
+    -n io.slipmat.mobile/com.google.firebase.iid.FirebaseInstanceIdReceiver \
+    --es google.message_id 1 --es title Test ...
+  ```
+
+  With the action `com.google.firebase.messaging.NEW_TOKEN` and `--es token <token>`, the app gets a
+  new token. `am startservice` does nothing, because the service ignores the intent.
+
+## iOS: the app crashes when the user taps a notification
+
+`Call must be made on main thread`: the `async` variants of the `UNUserNotificationCenterDelegate`
+methods answer iOS from another thread. Use the variants with a completion handler.
+
+## Android: "This type has a constructor, so it must be initialized here"
+
+A transpiled class with a Kotlin superclass needs its own `init` that calls `super.init()`.

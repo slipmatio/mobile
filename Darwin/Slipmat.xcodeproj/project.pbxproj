@@ -12,7 +12,19 @@
 		496BDBEE2B8A7E9C00C09264 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 496BDBED2B8A7E9C00C09264 /* Localizable.xcstrings */; };
 		499CD43B2AC5B799001AE8D8 /* Main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49F90C2B2A52156200F06D93 /* Main.swift */; };
 		499CD4402AC5B799001AE8D8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 49F90C2F2A52156300F06D93 /* Assets.xcassets */; };
+		4A5001022EF9A00000A1B2C3 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A5001012EF9A00000A1B2C3 /* NotificationService.swift */; };
+		4A5001042EF9A00000A1B2C3 /* SlipmatNotifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4A5001032EF9A00000A1B2C3 /* SlipmatNotifications.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		4A5001092EF9A00000A1B2C3 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 49F90C202A52156200F06D93 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4A5001052EF9A00000A1B2C3;
+			remoteInfo = "Slipmat Notifications";
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		499CD44A2AC5B9C6001AE8D8 /* Embed Frameworks */ = {
@@ -24,6 +36,17 @@
 				491F27832DA55B72004926EE /* Slipmat in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4A50010F2EF9A00000A1B2C3 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				4A5001042EF9A00000A1B2C3 /* SlipmatNotifications.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -41,6 +64,9 @@
 		49F90C2B2A52156200F06D93 /* Main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Main.swift; path = Sources/Main.swift; sourceTree = SOURCE_ROOT; };
 		49F90C2F2A52156300F06D93 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		49F90C312A52156300F06D93 /* Entitlements.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Entitlements.plist; sourceTree = "<group>"; };
+		4A5001012EF9A00000A1B2C3 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		4A50010D2EF9A00000A1B2C3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		4A5001032EF9A00000A1B2C3 /* SlipmatNotifications.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SlipmatNotifications.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -52,6 +78,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		4A5001072EF9A00000A1B2C3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -59,6 +92,7 @@
 			isa = PBXGroup;
 			children = (
 				496BDBEB2B89A47800C09264 /* Slipmat.app */,
+				4A5001032EF9A00000A1B2C3 /* SlipmatNotifications.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -80,6 +114,7 @@
 				496BDBED2B8A7E9C00C09264 /* Localizable.xcstrings */,
 				493609562A6B7EAE00C401E2 /* Slipmat */,
 				49F90C2A2A52156200F06D93 /* App */,
+				4A50010E2EF9A00000A1B2C3 /* NotificationService */,
 				49AB54462B066A7E007B79B2 /* SkipStone */,
 				496BDBEC2B89A47800C09264 /* Products */,
 			);
@@ -97,6 +132,15 @@
 			name = App;
 			sourceTree = "<group>";
 		};
+		4A50010E2EF9A00000A1B2C3 /* NotificationService */ = {
+			isa = PBXGroup;
+			children = (
+				4A5001012EF9A00000A1B2C3 /* NotificationService.swift */,
+				4A50010D2EF9A00000A1B2C3 /* Info.plist */,
+			);
+			path = NotificationService;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -107,12 +151,14 @@
 				499CD43A2AC5B799001AE8D8 /* Sources */,
 				499CD43C2AC5B799001AE8D8 /* Frameworks */,
 				499CD43E2AC5B799001AE8D8 /* Resources */,
+				4A50010F2EF9A00000A1B2C3 /* Embed Foundation Extensions */,
 				499CD4452AC5B869001AE8D8 /* Run skip gradle */,
 				499CD44A2AC5B9C6001AE8D8 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				4A5001082EF9A00000A1B2C3 /* PBXTargetDependency */,
 			);
 			name = "Slipmat App";
 			packageProductDependencies = (
@@ -121,6 +167,22 @@
 			productName = App;
 			productReference = 496BDBEB2B89A47800C09264 /* Slipmat.app */;
 			productType = "com.apple.product-type.application";
+		};
+		4A5001052EF9A00000A1B2C3 /* Slipmat Notifications */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4A50010A2EF9A00000A1B2C3 /* Build configuration list for PBXNativeTarget "Slipmat Notifications" */;
+			buildPhases = (
+				4A5001062EF9A00000A1B2C3 /* Sources */,
+				4A5001072EF9A00000A1B2C3 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Slipmat Notifications";
+			productName = SlipmatNotifications;
+			productReference = 4A5001032EF9A00000A1B2C3 /* SlipmatNotifications.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -151,6 +213,7 @@
 			projectRoot = "";
 			targets = (
 				499CD4382AC5B799001AE8D8 /* Slipmat App */,
+				4A5001052EF9A00000A1B2C3 /* Slipmat Notifications */,
 			);
 		};
 /* End PBXProject section */
@@ -199,7 +262,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		4A5001062EF9A00000A1B2C3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4A5001022EF9A00000A1B2C3 /* NotificationService.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		4A5001082EF9A00000A1B2C3 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = 4A5001052EF9A00000A1B2C3 /* Slipmat Notifications */;
+			targetProxy = 4A5001092EF9A00000A1B2C3 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		499CD4422AC5B799001AE8D8 /* Debug */ = {
@@ -219,6 +299,36 @@
 				ENABLE_PREVIEWS = YES;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+			};
+			name = Release;
+		};
+		4A50010B2EF9A00000A1B2C3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 496EB72F2A6AE4DE00C1253B /* Slipmat.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				CODE_SIGN_ENTITLEMENTS = "";
+				INFOPLIST_FILE = NotificationService/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(inherited).notifications";
+				PRODUCT_NAME = SlipmatNotifications;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+			};
+			name = Debug;
+		};
+		4A50010C2EF9A00000A1B2C3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 496EB72F2A6AE4DE00C1253B /* Slipmat.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				CODE_SIGN_ENTITLEMENTS = "";
+				INFOPLIST_FILE = NotificationService/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(inherited).notifications";
+				PRODUCT_NAME = SlipmatNotifications;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 			};
 			name = Release;
 		};
@@ -277,6 +387,15 @@
 			buildConfigurations = (
 				49F90C4B2A52156300F06D93 /* Debug */,
 				49F90C4C2A52156300F06D93 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4A50010A2EF9A00000A1B2C3 /* Build configuration list for PBXNativeTarget "Slipmat Notifications" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4A50010B2EF9A00000A1B2C3 /* Debug */,
+				4A50010C2EF9A00000A1B2C3 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -7,6 +7,7 @@ import skip.ui.*
 
 import android.Manifest
 import android.app.Application
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -68,6 +69,8 @@ open class MainActivity: AppCompatActivity {
         }
 
         AppDelegate.shared.onLaunch()
+        // Android gives a restored activity its old intent again.
+        if (savedInstanceState == null) openNotification(intent)
 
         // Example of requesting permissions on startup.
         // These must match the permissions in the AndroidManifest.xml file.
@@ -79,6 +82,19 @@ open class MainActivity: AppCompatActivity {
         //)
         //let requestTag = 1
         //ActivityCompat.requestPermissions(self, permissions.toTypedArray(), requestTag)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openNotification(intent)
+    }
+
+    /// Does nothing if the user started the app in another way than with a notification.
+    private fun openNotification(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val path = intent.getStringExtra("path") ?: return
+        val tag = intent.getStringExtra("tag") ?: return
+        AppDelegate.shared.onNotificationTap(path, tag)
     }
 
     override fun onStart() {

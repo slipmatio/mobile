@@ -6,7 +6,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             if case .signedIn(let api, let account) = session.state {
-                MainView(chats: ChatSession(api: api, account: account, store: session.store))
+                MainView(api: api, chats: ChatSession(api: api, account: account, store: session.store))
             } else {
                 LoginView()
             }

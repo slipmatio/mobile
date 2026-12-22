@@ -57,6 +57,12 @@ import SwiftUI
     }
 
     var unreadCount: Int { chats.reduce(0) { $0 + $1.unreadCount } }
+    /// The number on the icon of the app. The server counts the same chats when it sends a notification.
+    var badgeCount: Int { chats.reduce(0) { $0 + ($1.isMuted ? 0 : $1.unreadCount) } }
+    /// The time up to which each chat is read, by slug.
+    var readTimes: [String: Date] {
+        Dictionary(uniqueKeysWithValues: chats.compactMap { chat in chat.readState.map { (chat.slug, $0.readAt) } })
+    }
 
     func chat(_ slug: String) -> Chat? {
         chats.first { $0.slug == slug }
@@ -146,6 +152,8 @@ import SwiftUI
                     try await post(message, to: chat)
                 }
                 chat.setDelivery(nil, of: message.id)
+                // Now the user knows what the notifications are for.
+                Task { await Push.shared.ask() }
             } catch {
                 if !Task.isCancelled { chat.setDelivery(.failed(error.localizedDescription), of: message.id) }
             }
@@ -193,6 +201,8 @@ import SwiftUI
         } catch {
             Log.error("Could not load the members: \(error)")
         }
+        // The messages can come on screen before the read state tells that they are unread.
+        saveReadSoon(chat)
         await learnProfiles(of: page.messages)
     }
 
@@ -282,6 +292,10 @@ import SwiftUI
     /// Call this when a message comes on screen.
     func saw(_ message: ChatMessage, in chat: Chat) {
         chat.seenIDs.insert(message.id)
+        saveReadSoon(chat)
+    }
+
+    private func saveReadSoon(_ chat: Chat) {
         guard chat.savingRead == nil else { return }
         chat.savingRead = Task {
             // Messages come on screen in bursts, and one request covers a burst.

@@ -56,6 +56,12 @@ echo "https://example.com" > Sources/Slipmat/Resources/site-url.txt
 
 Release builds ignore these files.
 
+## Push notifications
+
+The app builds and runs without any keys, but then the Android app gets no push notifications. To
+turn them on, download `google-services.json` of your Firebase project to
+`Android/app/google-services.json`. Git ignores this file.
+
 ## Testing
 
 The module can be tested using the standard `swift test` command or by running the test target for

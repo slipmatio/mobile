@@ -1,8 +1,11 @@
+import OSLog
 import SwiftUI
 import Slipmat
 
 private typealias AppRootView = SlipmatRootView
 private typealias AppDelegate = SlipmatAppDelegate
+
+private let logger = Logger(subsystem: "io.slipmat.mobile", category: "Slipmat")
 
 /// The entry point to the app simply loads the App implementation from SPM module.
 @main struct AppMain: App {
@@ -60,14 +63,12 @@ typealias AppType = NSApplication
         AppDelegate.shared.onLowMemory()
     }
 
-    // support for SkipNotify.fetchNotificationToken()
-
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        NotificationCenter.default.post(name: NSNotification.Name("didRegisterForRemoteNotificationsWithDeviceToken"), object: application, userInfo: ["deviceToken": deviceToken])
+        AppDelegate.shared.onPushToken(deviceToken.map { String(format: "%02x", $0) }.joined())
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
-        NotificationCenter.default.post(name: NSNotification.Name("didFailToRegisterForRemoteNotificationsWithError"), object: application, userInfo: ["error": error])
+        logger.error("Could not get a token for notifications: \(error)")
     }
     #elseif canImport(AppKit)
     func applicationWillFinishLaunching(_ notification: Notification) {
