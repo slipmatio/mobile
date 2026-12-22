@@ -3,13 +3,13 @@ import SwiftUI
 struct MessageBubble: View {
     @Environment(ChatSession.self) private var chats
     let row: MessageRow.Item
+    let chat: Chat
     let showsName: Bool
     /// The width of the cards and of a wide photo.
     let mediaWidth: CGFloat
     let openPhoto: (URL) -> Void
     let openProfile: (_ pid: String) -> Void
     let openPost: () -> Void
-    let retry: () -> Void
 
     var body: some View {
         let runs = message.visibleRuns
@@ -193,18 +193,39 @@ struct MessageBubble: View {
         } label: {
             ZStack {
                 // The thumbnail is a small file, so it fills the place of the photo at once.
-                if let url = URL(web: message.photo?.thumbnailUrl) { RemotePhoto(url: url, maxPixels: 300) }
+                if message.photo?.file == nil, let url = URL(web: message.photo?.thumbnailUrl) {
+                    RemotePhoto(url: url, maxPixels: 300)
+                }
                 RemotePhoto(url: photo.url, maxPixels: 1000)
             }
             .frame(width: photo.size.width, height: photo.size.height)
             .background(Theme.photoPlaceholder)
             .clipped()
+            #if !os(Android)
+            // For the reason, see "a button does nothing" in `learnings.md`.
+            .contentShape(Rectangle())
+            #endif
             .overlay(alignment: .bottomTrailing) {
                 if isAlone { stampPill.padding(7) }
             }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Photo")
+        .overlay {
+            ZStack {
+                switch message.delivery {
+                case .sending:
+                    UploadRing(chat: chat, id: message.id) { chats.cancel(message, in: chat) }
+                        .transition(.scale(scale: 0.7).combined(with: .opacity))
+                case .failed:
+                    PhotoButton(symbol: "arrow.clockwise", label: "Try again") { chats.deliver(message, in: chat) }
+                        .transition(.scale(scale: 0.7).combined(with: .opacity))
+                case nil:
+                    EmptyView()
+                }
+            }
+            .animation(.snappy(duration: 0.25), value: message.delivery)
+        }
         .padding(.top, hasName ? 6 : 0)
     }
 
@@ -278,10 +299,13 @@ struct MessageBubble: View {
     }
 
     private func failure(_ reason: String) -> some View {
-        Button(action: retry) {
+        Button {
+            chats.deliver(message, in: chat)
+        } label: {
             Text("Not sent. \(reason)")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color(hex: 0xFF8392))
+                .multilineTextAlignment(.trailing)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 4)
@@ -322,13 +346,58 @@ private extension ChatMessage {
     /// The photo, with the size to show it in. A photo of unknown size gets a common one, so that the list does not
     /// jump when it loads.
     func photoLayout(width maxWidth: CGFloat) -> (url: URL, size: CGSize)? {
-        guard let photo, let url = URL(string: photo.url) else { return nil }
+        guard let photo, let url = photo.source else { return nil }
         guard let width = photo.width, let height = photo.height, width > 0, height > 0 else {
             return (url, CGSize(width: maxWidth, height: maxWidth * 0.75))
         }
         let scale = min(maxWidth / Double(width), 380 / Double(height))
         // A very narrow or wide photo is cropped, or it would be a thin line.
         return (url, CGSize(width: max(Double(width) * scale, 160), height: max(Double(height) * scale, 100)))
+    }
+}
+
+/// A round button in the middle of a photo.
+struct PhotoButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Symbol(symbol, size: symbol == "xmark" ? 14 : 18)
+                .foregroundStyle(.white)
+                .frame(width: 48, height: 48)
+                .background(Color.black.opacity(0.55))
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+    }
+}
+
+/// Shows how much of a photo is sent. A tap cancels it.
+struct UploadRing: View {
+    let chat: Chat
+    let id: String
+    let cancel: () -> Void
+    @State private var isTurning = false
+
+    var body: some View {
+        let progress = chat.uploadProgress[id] ?? 0
+        PhotoButton(symbol: "xmark", label: "Cancel sending", action: cancel)
+            .overlay {
+                // The ring is never full, because Slipmat still has to store the photo after its last byte. The turning
+                // gap shows that.
+                Circle()
+                    .trim(from: 0, to: 0.06 + 0.84 * progress)
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .animation(.linear(duration: 0.2), value: progress)
+                    .frame(width: 40, height: 40)
+                    .rotationEffect(.degrees(isTurning ? 360 : 0))
+                    .animation(.linear(duration: 1.4).repeatForever(autoreverses: false), value: isTurning)
+                    .allowsHitTesting(false)
+            }
+            .onAppear { isTurning = true }
     }
 }
 

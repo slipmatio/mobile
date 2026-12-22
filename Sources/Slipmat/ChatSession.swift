@@ -78,40 +78,82 @@ import SwiftUI
         let saved = await store.chats()
         guard !saved.isEmpty else { return }
         pinnedSlugs = await store.pins()
-        chats = saved.map { Chat($0, messages: $1, store: store) }
+        chats = saved.map { Chat($0, messages: $1, draftPhotos: $2, store: store) }
         loadCount += 1
     }
 
-    /// Shows the message at once. Throws only if Slipmat cannot take such a message at all.
-    func send(_ text: String, to chat: Chat) throws {
+    /// Shows the messages at once. Throws only if Slipmat cannot take such a message at all.
+    func send(_ text: String, photos: [ChatMessage.Photo], to chat: Chat) throws {
         let action = text.hasPrefix("/me ") ? text.dropFirst(4).trimmingCharacters(in: .whitespaces) : nil
+        if !photos.isEmpty, text.hasPrefix("/") {
+            throw Failure(errorDescription: "A caption cannot start with a slash.")
+        }
         if action == nil, text.hasPrefix("/") {
             throw Failure(errorDescription: "This app does not know that command yet.")
         }
-        let message = ChatMessage(sending: action ?? text, isAction: action != nil, from: account)
-        chat.merge([message])
-        deliver(message, in: chat)
+        let messages = if photos.isEmpty {
+            [ChatMessage(sending: action ?? text, isAction: action != nil, from: account)]
+        } else {
+            // The text comes below all the photos, as in the composer.
+            photos.indices.map {
+                ChatMessage(sending: $0 == photos.count - 1 ? text : "", photo: photos[$0], from: account)
+            }
+        }
+        chat.merge(messages)
+        for message in messages { deliver(message, in: chat) }
     }
 
     /// Sends a new message, or tries a failed one again.
     func deliver(_ message: ChatMessage, in chat: Chat) {
+        chat.setDelivery(.sending, of: message.id)
+        // One at a time, or a text would overtake the photo before it.
+        let previous = chat.sends.last?.task
+        let task = Task {
+            let time = BackgroundTime()
+            await previous?.value
+            defer {
+                chat.sends.removeAll { $0.id == message.id }
+                chat.uploadProgress[message.id] = nil
+                time.end()
+            }
+            guard !Task.isCancelled else { return }
+            do {
+                if let photo = message.photo?.source {
+                    try await chat.setUploaded(upload(photo, with: message, to: chat), of: message.id)
+                } else {
+                    try await post(message, to: chat)
+                }
+                chat.setDelivery(nil, of: message.id)
+            } catch {
+                if !Task.isCancelled { chat.setDelivery(.failed(error.localizedDescription), of: message.id) }
+            }
+        }
+        chat.sends.append((message.id, task))
+    }
+
+    func cancel(_ message: ChatMessage, in chat: Chat) {
+        chat.sends.first { $0.id == message.id }?.task.cancel()
+        chat.remove(message)
+    }
+
+    private func post(_ message: ChatMessage, to chat: Chat) async throws {
         struct Body: Encodable {
             let id: String
             let contentRaw: String
             let type: String?
             let asUser = true
         }
-        chat.setDelivery(.sending, of: message.id)
-        Task {
-            do {
-                _ = try await api.post(
-                    "chat/channels/\(chat.slug)/messages/",
-                    Body(id: message.id, contentRaw: message.text, type: message.type))
-                chat.setDelivery(nil, of: message.id)
-            } catch {
-                chat.setDelivery(.failed(error.localizedDescription), of: message.id)
+        _ = try await api.post(
+            "chat/channels/\(chat.slug)/messages/", Body(id: message.id, contentRaw: message.text, type: message.type))
+    }
+
+    private func upload(_ photo: URL, with message: ChatMessage, to chat: Chat) async throws -> ChatMessage.Photo {
+        let fields = ["channel_slug": chat.slug, "id": message.id, "message": message.text, "as_user": "true"]
+        return try await API.decode(api.upload("uploads/chat/", fields: fields, photo: photo) { part in
+            Task { @MainActor in
+                if message.id == chat.sends.first?.id { chat.uploadProgress[message.id] = part }
             }
-        }
+        })
     }
 
     /// Loads the newest messages and the people of a chat that the user opens.

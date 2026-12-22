@@ -232,3 +232,13 @@ The error is in a `_Bridge.swift` file. A type in an `#if SKIP` block has a clos
 ## iOS: the layers of a view show through each other while it fades on glass
 
 `compositingGroup` does not help inside `glassEffect`. Use `drawingGroup`.
+
+## Android: a text field loses the focus
+
+It happens when an `if` before the field in the same stack adds or removes a view: Skip then makes
+the field again. Put the `if` in a stack of its own, which is always there.
+
+## Android: "Unresolved reference 'UIApplication'" in generated Kotlin
+
+`UIApplication.shared.androidActivity` comes from SkipUI. Add `import SwiftUI` to the file with the
+`#if SKIP` block.

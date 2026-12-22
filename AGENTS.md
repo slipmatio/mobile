@@ -14,8 +14,8 @@ Pre-alpha.
   - [x] User profiles
   - [x] @-complete
   - [x] Embeds / rich messages
-  - [ ] Photo uploads
-  - [ ] Commands
+  - [x] Photo uploads
+  - [ ] Slash commands
   - [ ] Artist chat header
   - [ ] Post as Artist/User for artist channels
 - [ ] Events

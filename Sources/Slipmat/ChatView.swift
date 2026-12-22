@@ -38,13 +38,17 @@ struct ChatView: View {
         VStack(spacing: 0) {
             messages
                 .overlay(alignment: .bottom) { mentionList }
-            MessageComposer(chat: chat, caret: $caret)
+            composer
         }
         #else
         messages
             .overlay(alignment: .bottom) { mentionList }
-            .chatBar { MessageComposer(chat: chat, caret: $caret) }
+            .chatBar { composer }
         #endif
+    }
+
+    private var composer: some View {
+        MessageComposer(chat: chat, caret: $caret) { photo = PhotoItem(url: $0) }
     }
 
     private var mentionList: some View { MentionList(chat: chat, caret: $caret) }

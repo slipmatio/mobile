@@ -96,6 +96,15 @@ final class Store: @unchecked Sendable {
                 try db.exec(sql: "ALTER TABLE cards ADD COLUMN note TEXT NOT NULL DEFAULT ''")
                 try db.exec(sql: "ALTER TABLE messages ADD COLUMN photo_thumbnail_url TEXT")
             },
+            { db in
+                try db.exec(sql: "ALTER TABLE messages ADD COLUMN photo_file TEXT")
+                try db.exec(sql: """
+                    CREATE TABLE draft_photos (
+                        slug TEXT REFERENCES chats ON DELETE CASCADE, position INTEGER, file TEXT NOT NULL,
+                        width INTEGER, height INTEGER, PRIMARY KEY (slug, position)
+                    ) WITHOUT ROWID
+                    """)
+            },
         ])
         return db
     }
@@ -145,6 +154,7 @@ extension Store {
     func clear() {
         write { db in
             for table in ["account", "pins", "chats"] { try db.exec(sql: "DELETE FROM \(table)") }
+            try? FileManager.default.removeItem(at: PhotoFiles.folder)
         }
     }
 }
@@ -193,15 +203,37 @@ extension Store {
         }
     }
 
+    func save(draftPhotos: [ChatMessage.Photo], in slug: String) {
+        write { db in
+            try db.exec(sql: "DELETE FROM draft_photos WHERE slug = ?", parameters: [.text(slug)])
+            for (position, photo) in draftPhotos.enumerated() {
+                try db.insert("draft_photos", [
+                    .text(slug), SQLValue(position), SQLValue(photo.file), SQLValue(photo.width), SQLValue(photo.height),
+                ])
+            }
+        }
+    }
+
     func pins() async -> [String] {
         await read { db in
             try db.selectAll(sql: "SELECT slug FROM pins ORDER BY position").map { $0[0].textValue! }
         } ?? []
     }
 
-    func chats() async -> [(ChatRecord, [ChatMessage])] {
+    /// Call this only when the app starts, because it deletes the files of photos that nothing in the database needs.
+    func chats() async -> [(ChatRecord, [ChatMessage], draftPhotos: [ChatMessage.Photo])] {
         await read { db in
             let messages = try Self.messages(in: db)
+            var draftPhotos: [String: [ChatMessage.Photo]] = [:]
+            for row in try db.selectAll(sql: "SELECT slug, file, width, height FROM draft_photos ORDER BY slug, position") {
+                draftPhotos[row[0].textValue!, default: []].append(
+                    ChatMessage.Photo(width: row[2].int, height: row[3].int, file: row[1].textValue))
+            }
+            let needed = messages.values.joined().compactMap(\.photo?.file) + draftPhotos.values.joined().compactMap(\.file)
+            for file in (try? FileManager.default.contentsOfDirectory(atPath: PhotoFiles.folder.path)) ?? []
+            where !needed.contains(file) {
+                try? FileManager.default.removeItem(at: PhotoFiles.url(file))
+            }
             return try db.selectAll(sql: """
                 SELECT slug, person_pid, name, photo_url, is_muted, draft, has_history, gap_id,
                 membership_id, read_at, unread_count, mention_count, first_unread_id FROM chats
@@ -216,7 +248,7 @@ extension Store {
                         slug: slug, personPID: row[1].textValue, name: row[2].textValue!, photoURL: row[3].url,
                         isMuted: row[4].int == 1, draft: row[5].textValue!, hasHistory: row[6].int == 1,
                         gapID: row[7].textValue, readState: state)
-                    return (chat, messages[slug] ?? [])
+                    return (chat, messages[slug] ?? [], draftPhotos[slug] ?? [])
                 }
         } ?? []
     }
@@ -252,6 +284,7 @@ extension Store {
             SQLValue(message.photo?.url), SQLValue(message.photo?.width), SQLValue(message.photo?.height),
             SQLValue(message.post?.kind), SQLValue(message.post?.title), SQLValue(message.post?.lang),
             SQLValue(message.post?.lines), SQLValue(failure), SQLValue(message.photo?.thumbnailUrl),
+            SQLValue(message.photo?.file),
         ])
         for pid in message.mentions { try db.insert("mentions", [id, .text(pid)]) }
         for (pid, reaction) in message.reactions ?? [:] { try db.insert("reactions", [id, .text(pid), .text(reaction)]) }
@@ -306,7 +339,7 @@ extension Store {
         for row in try db.selectAll(sql: """
             SELECT id, slug, type, pid, nick, content, created_at, last_modified_at, event_type,
             photo_url, photo_width, photo_height, post_kind, post_title, post_lang, post_lines, failure,
-            photo_thumbnail_url
+            photo_thumbnail_url, photo_file
             FROM messages ORDER BY slug, created_at, id
             """) {
             let id = row[0].textValue!
@@ -314,9 +347,9 @@ extension Store {
                 id: id, type: row[2].textValue, pid: row[3].textValue!, nick: row[4].textValue!,
                 content: row[5].textValue!, createdAt: row[6].date!, lastModifiedAt: row[7].date,
                 eventType: row[8].textValue, mentions: mentions[id] ?? [],
-                photo: row[9].textValue.map {
-                    .init(url: $0, thumbnailUrl: row[17].textValue, width: row[10].int, height: row[11].int)
-                },
+                photo: row[9].textValue == nil && row[18].textValue == nil ? nil : .init(
+                    url: row[9].textValue, thumbnailUrl: row[17].textValue, width: row[10].int, height: row[11].int,
+                    file: row[18].textValue),
                 post: row[12].textValue.map {
                     MarkdownPost(kind: $0, title: row[13].textValue, lang: row[14].textValue, lines: row[15].int)
                 },

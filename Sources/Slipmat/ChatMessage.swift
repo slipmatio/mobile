@@ -2,10 +2,16 @@ import Foundation
 
 struct ChatMessage: Identifiable, Equatable {
     struct Photo: Decodable, Equatable {
-        let url: String
+        /// `nil` until Slipmat has the photo.
+        var url: String?
         var thumbnailUrl: String?
         let width: Int?
         let height: Int?
+        /// The name of the file in `PhotoFiles`, if this device sent the photo.
+        var file: String?
+
+        /// Where the app gets the photo.
+        var source: URL? { file.map(PhotoFiles.url) ?? URL(web: url) }
     }
 
     /// How far a message of this device has come. A message from the server has none.
@@ -67,7 +73,7 @@ struct ChatMessage: Identifiable, Equatable {
 
 extension ChatMessage {
     /// A message that this device sends. The server keeps the ID, so a retry cannot post the message twice.
-    init(sending text: String, isAction: Bool, from account: Account) {
+    init(sending text: String, isAction: Bool = false, photo: Photo? = nil, from account: Account) {
         id = Self.newID()
         type = isAction ? "ACTION" : nil
         pid = account.pid
@@ -75,6 +81,7 @@ extension ChatMessage {
         content = text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
         createdAt = .now
         lastModifiedAt = nil
+        self.photo = photo
         delivery = .sending
     }
 

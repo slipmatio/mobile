@@ -65,8 +65,8 @@ struct MessageRow: View {
                 }
             }
             MessageBubble(
-                row: row, showsName: !chat.isDirect && row.startsGroup, mediaWidth: mediaWidth, openPhoto: openPhoto,
-                openProfile: openProfile, openPost: { openPost(message) }, retry: { chats.deliver(message, in: chat) })
+                row: row, chat: chat, showsName: !chat.isDirect && row.startsGroup, mediaWidth: mediaWidth,
+                openPhoto: openPhoto, openProfile: openProfile, openPost: { openPost(message) })
             .contextMenu { menu }
             .frame(maxWidth: .infinity, alignment: row.isOwn ? .trailing : .leading)
         }
@@ -105,6 +105,9 @@ struct MessageRow: View {
         }
         if let url = message.cards.first?.url, message.text != url.absoluteString {
             Button("Copy link") { Clipboard.copy(url.absoluteString) }
+        }
+        if message.delivery == .sending, message.photo != nil {
+            Button("Cancel sending", role: .destructive) { chats.cancel(message, in: chat) }
         }
         if case .failed = message.delivery {
             Button("Try again") { chats.deliver(message, in: chat) }

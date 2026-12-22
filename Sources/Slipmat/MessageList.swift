@@ -216,7 +216,9 @@ private extension View {
         }
         #endif
     }
+}
 
+extension View {
     @ViewBuilder func glassCircle() -> some View {
         #if os(Android)
         background(Theme.panel).clipShape(Circle())

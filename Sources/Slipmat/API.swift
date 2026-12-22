@@ -49,6 +49,46 @@ struct API: Sendable {
         try await send("PATCH", path, body)
     }
 
+    /// Sends a photo with the fields of a form. `onProgress` gets the part that is sent, from 0 to 1.
+    func upload(
+        _ path: String, fields: [String: String], photo: URL, onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> Data {
+        let boundary = UUID().uuidString
+        var body = Data()
+        for (name, value) in fields {
+            body += Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8)
+        }
+        let type = photo.pathExtension
+        body += Data("""
+            --\(boundary)\r
+            Content-Disposition: form-data; name="file"; filename="photo.\(type)"\r
+            Content-Type: image/\(type == "jpg" ? "jpeg" : type)\r
+            \r
+
+            """.utf8)
+        body += try Data(contentsOf: photo)
+        body += Data("\r\n--\(boundary)--\r\n".utf8)
+        var request = request(path)
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        return try await send(request, upload: (body, UploadProgress(onChange: onProgress)))
+    }
+
+    private final class UploadProgress: NSObject, URLSessionTaskDelegate, Sendable {
+        let onChange: @Sendable (Double) -> Void
+
+        init(onChange: @escaping @Sendable (Double) -> Void) {
+            self.onChange = onChange
+        }
+
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+            totalBytesExpectedToSend: Int64
+        ) {
+            onChange(Double(totalBytesSent) / Double(max(totalBytesExpectedToSend, 1)))
+        }
+    }
+
     private func send(_ method: String, _ path: String, _ body: some Encodable) async throws -> Data {
         var request = request(path)
         request.httpMethod = method
@@ -96,15 +136,20 @@ struct API: Sendable {
         return request
     }
 
-    private func send(_ request: URLRequest) async throws -> Data {
+    private func send(_ request: URLRequest, upload: (body: Data, progress: UploadProgress)? = nil) async throws -> Data {
         var request = request
-        request.timeoutInterval = 15
+        // Slipmat stores a photo before it answers.
+        request.timeoutInterval = upload == nil ? 15 : 60
         let call = "\(request.httpMethod!) \(request.url!.path)"
         let start = Date.now
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await Self.session.data(for: request)
+            (data, response) = if let upload {
+                try await Self.session.upload(for: request, from: upload.body, delegate: upload.progress)
+            } else {
+                try await Self.session.data(for: request)
+            }
         } catch {
             try Task.checkCancellation()
             Log.error("\(call): \(error)")

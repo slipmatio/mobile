@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UniformTypeIdentifiers
+#endif
 
 /// The text field for a message. It colors the mentions, which `TextField` cannot do on iOS.
 struct ComposerField: View {
@@ -7,13 +10,15 @@ struct ComposerField: View {
     /// it together with the text.
     @Binding var caret: Int?
     let mentions: [Range<Int>]
+    let prompt: String
+    let pastePhotos: ([PhotoLoader]) -> Void
 
     #if os(iOS)
     var body: some View {
-        ComposerTextView(text: $text, caret: $caret, mentions: mentions)
+        ComposerTextView(text: $text, caret: $caret, mentions: mentions, pastePhotos: pastePhotos)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
-                    Text("Message")
+                    Text(prompt)
                         .font(.system(size: 17))
                         .foregroundStyle(Color(uiColor: .placeholderText))
                         .accessibilityHidden(true)
@@ -27,7 +32,7 @@ struct ComposerField: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        TextField("Message", text: $text, selection: selection, axis: .vertical)
+        TextField(prompt, text: $text, selection: selection, axis: .vertical)
             .textFieldStyle(.plain)
             .lineLimit(6)
             .font(.system(size: 17))
@@ -59,18 +64,49 @@ struct ComposerField: View {
 }
 
 #if os(iOS)
+/// A text view that also takes photos from the clipboard.
+private final class PastingTextView: UITextView {
+    var pastePhotos: ([PhotoLoader]) -> Void = { _ in }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(paste(_:)) && UIPasteboard.general.hasImages
+            || super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        let clipboard = UIPasteboard.general
+        // Some apps put a picture of the copied text beside the text.
+        guard clipboard.hasImages, !clipboard.hasStrings else { return super.paste(sender) }
+        let photos = clipboard.itemProviders.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+        pastePhotos(photos.map { provider in
+            { try await PhotoMaker.shared.photo(from: provider.imageData()) }
+        })
+    }
+}
+
+private extension NSItemProvider {
+    func imageData() async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            _ = loadDataRepresentation(for: .image) { data, error in
+                continuation.resume(with: data.map { .success($0) } ?? .failure(error ?? CocoaError(.fileReadUnknown)))
+            }
+        }
+    }
+}
+
 private struct ComposerTextView: UIViewRepresentable {
     @Binding var text: String
     @Binding var caret: Int?
     let mentions: [Range<Int>]
+    let pastePhotos: ([PhotoLoader]) -> Void
 
     private static let font = UIFont.systemFont(ofSize: 17)
     private static let maxHeight = (font.lineHeight * 6).rounded(.up)
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+    func makeUIView(context: Context) -> PastingTextView {
+        let view = PastingTextView()
         view.delegate = context.coordinator
         view.backgroundColor = .clear
         view.font = Self.font
@@ -83,8 +119,9 @@ private struct ComposerTextView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ view: PastingTextView, context: Context) {
         context.coordinator.field = self
+        view.pastePhotos = pastePhotos
         if view.text != text {
             context.coordinator.isUpdating = true
             view.text = text
@@ -94,7 +131,7 @@ private struct ComposerTextView: UIViewRepresentable {
         colorMentions(in: view)
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: UITextView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0, width < .infinity else { return nil }
         let height = view.sizeThatFits(CGSize(width: width, height: .infinity)).height.rounded(.up)
         view.isScrollEnabled = height > Self.maxHeight

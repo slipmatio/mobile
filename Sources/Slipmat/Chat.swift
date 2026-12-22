@@ -46,6 +46,13 @@ struct ReadState: Decodable, Equatable {
     var firstUnreadId: String?
 }
 
+/// A photo that the user has chosen but not sent.
+struct DraftPhoto: Identifiable {
+    let id = UUID()
+    /// `nil` while the photo loads, which takes a while if it is only in the cloud.
+    var photo: ChatMessage.Photo?
+}
+
 /// One chat: a channel, or the direct messages with one person.
 @MainActor @Observable final class Chat: Identifiable {
     let slug: String
@@ -68,10 +75,19 @@ struct ReadState: Decodable, Equatable {
     var room: Room?
     /// The text that the user has written but not sent.
     var draft = "" { didSet { save() } }
+    private(set) var draftPhotos: [DraftPhoto] = [] {
+        didSet { store.save(draftPhotos: draftPhotos.compactMap(\.photo), in: slug) }
+    }
+    /// One message has one photo, so each of these becomes a message.
+    static let maxDraftPhotos = 10
+    /// How much of each photo is sent, from 0 to 1, by message ID.
+    var uploadProgress: [String: Double] = [:]
 
     /// The messages that have been on screen.
     @ObservationIgnored var seenIDs: Set<String> = []
     @ObservationIgnored var savingRead: Task<Void, Never>?
+    /// The messages on their way, in the order in which they go out.
+    @ObservationIgnored var sends: [(id: String, task: Task<Void, Never>)] = []
     @ObservationIgnored private var saved: ChatRecord
     private let store: Store
 
@@ -83,7 +99,7 @@ struct ReadState: Decodable, Equatable {
     /// The newest photos of the messages that are loaded, because Slipmat has no list of all photos.
     var recentPhotos: [PhotoItem] {
         var seen: Set<URL> = []
-        let urls = messages.reversed().compactMap { $0.photo.flatMap { URL(string: $0.url) } }
+        let urls = messages.reversed().compactMap { URL(web: $0.photo?.url) }
         return urls.filter { seen.insert($0).inserted }.prefix(20).map { PhotoItem(url: $0) }
     }
 
@@ -95,7 +111,7 @@ struct ReadState: Decodable, Equatable {
         store.add(saved)
     }
 
-    init(_ record: ChatRecord, messages: [ChatMessage], store: Store) {
+    init(_ record: ChatRecord, messages: [ChatMessage], draftPhotos: [ChatMessage.Photo], store: Store) {
         slug = record.slug
         personPID = record.personPID
         self.store = store
@@ -108,6 +124,7 @@ struct ReadState: Decodable, Equatable {
         _hasHistory = record.hasHistory
         _gapID = record.gapID
         _draft = record.draft
+        _draftPhotos = draftPhotos.map { DraftPhoto(photo: $0) }
         // The database does not tell whether the server has older messages.
         olderCursor = record.hasHistory ? messages.first { $0.delivery == nil }?.id : nil
     }
@@ -131,7 +148,9 @@ struct ReadState: Decodable, Equatable {
                 gapID = messages.last { $0.delivery == nil }?.id
                 hasHistory = gapID != nil
             }
-            merge([last])
+            // The summary can confirm a text that this device sent. It lacks photos and cards, so nothing else changes.
+            let known = messages.first { $0.id == last.id }
+            if known == nil || known?.delivery != nil && known?.photo == nil { merge([last]) }
         }
     }
 
@@ -167,6 +186,7 @@ struct ReadState: Decodable, Equatable {
                 let known = merged[index]
                 guard (known.lastModifiedAt ?? .distantPast) <= (message.lastModifiedAt ?? .distantPast) else { continue }
                 message.reactions = message.reactions ?? known.reactions
+                message.photo?.file = known.photo?.file
                 merged[index] = message
             } else {
                 indexes[message.id] = merged.count
@@ -174,13 +194,50 @@ struct ReadState: Decodable, Equatable {
             }
         }
         merged.removeAll { $0.isHidden || $0.isEventNotice }
-        messages = merged.sorted(by: <)
+        messages = Self.inOrder(merged)
+    }
+
+    /// The messages on their way are last, because the server gives them the time at which they arrive.
+    private static func inOrder(_ messages: [ChatMessage]) -> [ChatMessage] {
+        messages.filter { $0.delivery != .sending }.sorted(by: <) + messages.filter { $0.delivery == .sending }.sorted(by: <)
     }
 
     /// Does nothing if the server has already sent the message back.
     func setDelivery(_ delivery: ChatMessage.Delivery?, of id: String) {
         guard let index = messages.firstIndex(where: { $0.id == id && $0.delivery != nil }) else { return }
-        messages[index].delivery = delivery
+        var changed = messages
+        changed[index].delivery = delivery
+        messages = delivery == .sending ? Self.inOrder(changed) : changed
+    }
+
+    /// Adds what the server tells about a photo that has arrived there.
+    func setUploaded(_ photo: ChatMessage.Photo, of id: String) {
+        guard let index = messages.firstIndex(where: { $0.id == id && $0.delivery != nil }) else { return }
+        messages[index].photo?.url = photo.url
+        messages[index].photo?.thumbnailUrl = photo.thumbnailUrl
+    }
+
+    /// Adds a photo that is still loading to the draft. Returns `nil` if there are too many.
+    func addDraftPhoto() -> DraftPhoto.ID? {
+        guard draftPhotos.count < Self.maxDraftPhotos else { return nil }
+        let draft = DraftPhoto()
+        draftPhotos.append(draft)
+        return draft.id
+    }
+
+    /// Does nothing if the user has already removed the photo.
+    func setDraftPhoto(_ photo: ChatMessage.Photo, for id: DraftPhoto.ID) {
+        guard let index = draftPhotos.firstIndex(where: { $0.id == id }) else { return }
+        draftPhotos[index].photo = photo
+    }
+
+    func removeDraftPhoto(_ id: DraftPhoto.ID) {
+        draftPhotos.removeAll { $0.id == id }
+    }
+
+    func clearDraft() {
+        draft = ""
+        draftPhotos = []
     }
 
     func setReaction(_ reaction: String?, of pid: String, to id: String) {
