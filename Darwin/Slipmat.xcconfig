@@ -44,6 +44,8 @@ PRODUCT_MODULE_NAME = $(PRODUCT_NAME:c99extidentifier)App
 // Debug builds are an app of their own, so that a phone can also have the production app
 PRODUCT_BUNDLE_IDENTIFIER[config=Debug] = io.slipmat.mobile.dev
 INFOPLIST_KEY_CFBundleDisplayName[config=Debug] = Slipmat Dev
+// Without a value of its own, a release build has an empty name, and App Store Connect refuses it
+INFOPLIST_KEY_CFBundleDisplayName[config=Release] = Slipmat
 
 SDKROOT = auto
 
