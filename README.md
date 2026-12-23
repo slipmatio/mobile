@@ -62,6 +62,12 @@ The app builds and runs without any keys, but then the Android app gets no push 
 turn them on, download `google-services.json` of your Firebase project to
 `Android/app/google-services.json`. Git ignores this file.
 
+## Releases
+
+To send a version to TestFlight, push a tag with its number, for example `v0.0.1`. The workflow in
+`.github/workflows/release.yml` builds and uploads the app. It takes the version from the tag, not
+from `Skip.env`.
+
 ## Testing
 
 The module can be tested using the standard `swift test` command or by running the test target for
