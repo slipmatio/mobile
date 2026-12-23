@@ -49,11 +49,7 @@ struct InfoList<Header: View, Content: View>: View {
         .toolbar(.hidden, for: .tabBar)
         .onScroll(past: 150, isPast: $hasScrolledPastName)
         .fullScreenCover(item: $photo) { PhotoViewer(url: $0.url) }
-        .alert(problem?.title ?? "", isPresented: hasProblem) {
-            Button("OK") {}
-        } message: {
-            Text(problem?.reason ?? "")
-        }
+        .problemAlert($problem)
     }
 
     #if !os(Android)
@@ -73,16 +69,23 @@ struct InfoList<Header: View, Content: View>: View {
         .accessibilityHidden(true)
     }
     #endif
-
-    private var hasProblem: Binding<Bool> {
-        Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
-    }
 }
 
 /// Why something that the user did had no effect.
 struct ActionProblem {
     let title: String
     let reason: String
+}
+
+extension View {
+    func problemAlert(_ problem: Binding<ActionProblem?>) -> some View {
+        let isShown = Binding(get: { problem.wrappedValue != nil }, set: { if !$0 { problem.wrappedValue = nil } })
+        return alert(problem.wrappedValue?.title ?? "", isPresented: isShown) {
+            Button("OK") {}
+        } message: {
+            Text(problem.wrappedValue?.reason ?? "")
+        }
+    }
 }
 
 struct InfoHeader<Picture: View, Actions: View>: View {

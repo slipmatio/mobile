@@ -2,7 +2,7 @@ import SwiftUI
 
 struct MessageRow: View {
     struct Item: Identifiable {
-        let message: ChatMessage
+        var message: ChatMessage
         let isOwn: Bool
         /// The day to name above the message, for the first message of each day.
         var day: String?
@@ -20,7 +20,10 @@ struct MessageRow: View {
     let openPhoto: (URL) -> Void
     let openProfile: (_ pid: String) -> Void
     let openPost: (ChatMessage) -> Void
+    let react: (Reaction, ChatMessage) -> Void
     @Environment(\.windowWidth) private var windowWidth
+    @Environment(MessageFocus.self) private var focus
+    @State private var place = BubblePlace()
 
     private var message: ChatMessage { row.message }
 
@@ -64,11 +67,19 @@ struct MessageRow: View {
                         .frame(width: 34, height: 1)
                 }
             }
-            MessageBubble(
-                row: row, chat: chat, showsName: !chat.isDirect && row.startsGroup, mediaWidth: mediaWidth,
-                openPhoto: openPhoto, openProfile: openProfile, openPost: { openPost(message) })
-            .contextMenu { menu }
-            .frame(maxWidth: .infinity, alignment: row.isOwn ? .trailing : .leading)
+            let isHeld = focus.item?.bubble.row.id == row.id
+            let isHidden = isHeld && focus.isLifted
+            bubble
+                .opacity(isHidden ? 0 : 1)
+                // The end of the touch must not tap a button in the bubble.
+                .disabled(isHidden)
+                .onHold(place, isHeld: isHeld) {
+                    let actions = actions
+                    // A post on its way has nothing to show.
+                    guard message.delivery == nil || !actions.isEmpty else { return }
+                    focus.show(.init(bubble: bubble, place: place, maxWidth: maxWidth, actions: actions))
+                }
+                .frame(maxWidth: .infinity, alignment: row.isOwn ? .trailing : .leading)
         }
         // Padding keeps the other side free. With a `Spacer`, a new row on Android first gets the full width, and its
         // height changes after the list has scrolled to it.
@@ -76,10 +87,15 @@ struct MessageRow: View {
         .padding(.trailing, row.isOwn ? 8 : chat.isDirect ? 64 : 44)
     }
 
-    /// The avatar and the padding of `bubbleLine` take the rest of the window.
-    private var mediaWidth: CGFloat {
-        min(300, windowWidth - (row.isOwn || chat.isDirect ? 72 : 92))
+    private var bubble: MessageBubble {
+        MessageBubble(
+            row: row, chat: chat, showsName: !chat.isDirect && row.startsGroup, mediaWidth: min(300, maxWidth),
+            openPhoto: openPhoto, openProfile: openProfile, openPost: { openPost(message) },
+            react: { react($0, message) })
     }
+
+    /// The avatar and the padding of `bubbleLine` take the rest of the window.
+    private var maxWidth: CGFloat { windowWidth - (row.isOwn || chat.isDirect ? 72 : 92) }
 
     @ViewBuilder private var avatar: some View {
         let avatar = Avatar(writerOf: message, in: chat, chats, size: 34)
@@ -96,21 +112,27 @@ struct MessageRow: View {
         }
     }
 
-    @ViewBuilder private var menu: some View {
+    private var actions: [MessageAction] {
+        var actions: [MessageAction] = []
         // A post has its own copy button, because its text is only a summary.
         if message.post == nil, !message.text.isEmpty {
-            Button("Copy") { Clipboard.copy(message.text) }
+            actions.append(MessageAction(title: "Copy", symbol: "doc.on.doc") { Clipboard.copy(message.text) })
         }
         if let url = message.cards.first?.url, message.text != url.absoluteString {
-            Button("Copy link") { Clipboard.copy(url.absoluteString) }
+            actions.append(MessageAction(title: "Copy link", symbol: "link") { Clipboard.copy(url.absoluteString) })
         }
         if message.delivery == .sending, message.photo != nil {
-            Button("Cancel sending", role: .destructive) { chats.cancel(message, in: chat) }
+            actions.append(MessageAction(title: "Cancel sending", symbol: "xmark", isDestructive: true) {
+                chats.cancel(message, in: chat)
+            })
         }
         if case .failed = message.delivery {
-            Button("Try again") { chats.deliver(message, in: chat) }
-            Button("Delete", role: .destructive) { chat.remove(message) }
+            actions.append(MessageAction(title: "Try again", symbol: "arrow.clockwise") {
+                chats.deliver(message, in: chat)
+            })
+            actions.append(MessageAction(title: "Delete", symbol: "trash", isDestructive: true) { chat.remove(message) })
         }
+        return actions
     }
 }
 

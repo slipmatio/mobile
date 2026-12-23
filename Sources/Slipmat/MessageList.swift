@@ -8,6 +8,7 @@ struct MessageList: View {
     let openPhoto: (URL) -> Void
     let openProfile: (_ pid: String) -> Void
     let openPost: (ChatMessage) -> Void
+    @State private var problem: ActionProblem?
     /// The message under the "Unread messages" line. It stays while the user reads.
     @State private var firstUnreadID: String?
     @State private var hasOpened = false
@@ -53,7 +54,8 @@ struct MessageList: View {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
                         MessageRow(
-                            row: row, chat: chat, openPhoto: openPhoto, openProfile: openProfile, openPost: openPost)
+                            row: row, chat: chat, openPhoto: openPhoto, openProfile: openProfile, openPost: openPost,
+                            react: react)
                             // In the row, because `scrollTo` ends at the edge of the row.
                             .padding(.bottom, row.id == chat.messages.last?.id ? 8 : 0)
                             .padding(.top, row.id == chat.messages.first?.id ? max(0, shownInset - openingInset) : 0)
@@ -122,6 +124,13 @@ struct MessageList: View {
             .onChange(of: chat.messages) {
                 if isAtEnd { scrollToEnd(proxy) }
             }
+        }
+        .problemAlert($problem)
+    }
+
+    private func react(_ reaction: Reaction, to message: ChatMessage) {
+        $problem.attempt(orSay: "Could not save your reaction") {
+            try await chats.toggle(reaction, on: message, in: chat)
         }
     }
 

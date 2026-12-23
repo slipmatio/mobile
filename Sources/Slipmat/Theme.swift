@@ -16,6 +16,8 @@ enum Theme {
     static let panel = Color(hex: panelHex)
     /// For Kotlin code, which cannot take a `Color`.
     static let panelHex = 0x1B222C
+    /// A panel that lies over the dimmed app.
+    static let raised = Color(hex: 0x323D4B)
     static let bubble = Color(hex: 0x202A36)
     static let ownBubble = Color(hex: 0x2067CC)
     /// Small text on `ownBubble`.

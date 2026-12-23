@@ -15,6 +15,7 @@ struct MainView: View {
     @State private var tab = Tab.chat
     @State private var chatPath: [ChatScreen] = []
     @State private var width = WindowWidthKey.defaultValue
+    @State private var focus = MessageFocus()
 
     var body: some View {
         TabView(selection: $tab) {
@@ -31,6 +32,15 @@ struct MainView: View {
                 .tag(Tab.community)
         }
         .tint(Theme.accent)
+        #if os(Android)
+        .blur(radius: focus.isOpen ? 16 : 0)
+        #endif
+        .accessibilityHidden(focus.item != nil)
+        .overlay {
+            if let item = focus.item { FocusedMessage(focus: focus, item: item) }
+        }
+        .closesKeyboard(trigger: focus.showCount)
+        .environment(focus)
         .environment(chats)
         .environment(chats.events)
         .environment(chats.requests)
@@ -84,6 +94,7 @@ struct MainView: View {
         guard let tap = push.tapped else { return }
         if let chat = tap.chatSlug.flatMap(chats.chat) {
             Keyboard.close()
+            focus.close()
             tab = .chat
             chatPath = [.chat(chat)]
         } else if tap.chatSlug == nil || chats.isConnected {

@@ -35,11 +35,7 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .alert(problem?.title ?? "", isPresented: hasProblem) {
-            Button("OK") {}
-        } message: {
-            Text(problem?.reason ?? "")
-        }
+        .problemAlert($problem)
         .task {
             if !settings.isLoaded { await settings.load() }
         }
@@ -135,10 +131,6 @@ struct SettingsView: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Theme.muted)
             .textCase(nil)
-    }
-
-    private var hasProblem: Binding<Bool> {
-        Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
     }
 }
 

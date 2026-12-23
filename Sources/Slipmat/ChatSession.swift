@@ -312,6 +312,21 @@ import SwiftUI
         }
     }
 
+    /// Takes the reaction away if the user already has it. Shows the change at once, and takes it back if the server
+    /// refuses it.
+    func toggle(_ reaction: Reaction, on message: ChatMessage, in chat: Chat) async throws {
+        let previous = message.reactions?[account.pid]
+        let isNew = previous != reaction.rawValue
+        let path = "chat/messages/\(message.id)/reaction/"
+        chat.setReaction(isNew ? reaction.rawValue : nil, of: account.pid, to: message.id)
+        do {
+            _ = isNew ? try await api.put(path, ["arg": reaction.rawValue]) : try await api.delete(path)
+        } catch {
+            chat.setReaction(previous, of: account.pid, to: message.id)
+            throw error
+        }
+    }
+
     /// Call this when a message comes on screen.
     func saw(_ message: ChatMessage, in chat: Chat) {
         chat.seenIDs.insert(message.id)

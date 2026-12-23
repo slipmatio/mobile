@@ -4,7 +4,7 @@ struct MessageBubble: View {
     @Environment(ChatSession.self) private var chats
     @AppStorage("showImages") private var showsImages = true
     @AppStorage("showLinkPreviews") private var showsLinkPreviews = true
-    let row: MessageRow.Item
+    var row: MessageRow.Item
     let chat: Chat
     let showsName: Bool
     /// The width of the cards and of a wide photo.
@@ -12,6 +12,7 @@ struct MessageBubble: View {
     let openPhoto: (URL) -> Void
     let openProfile: (_ pid: String) -> Void
     let openPost: () -> Void
+    let react: (Reaction) -> Void
 
     var body: some View {
         let runs = runs
@@ -41,7 +42,7 @@ struct MessageBubble: View {
                             .padding(.top, hasName && photo == nil && runs.isEmpty && startsWithPicture ? 7 : 0)
                     }
                     if hasReactions {
-                        reactions
+                        reactions(width: photo?.size.width ?? mediaWidth)
                             .padding(.horizontal, isTextOnly ? 12 : 10)
                             .padding(.top, isTextOnly ? 0 : 9)
                             .padding(.bottom, 8)
@@ -58,7 +59,6 @@ struct MessageBubble: View {
                         shape.stroke(Color.white.opacity(0.1), lineWidth: 1)
                     }
                 }
-                .menuPreviewShape(shape)
             }
             if case .failed(let reason) = message.delivery { failure(reason) }
         }
@@ -283,7 +283,7 @@ struct MessageBubble: View {
             Text(emoji)
                 .font(.system(size: 50))
             HStack(spacing: 6) {
-                if hasReactions { reactions } else { stamp.padding(.horizontal, 4) }
+                if hasReactions { reactions(width: mediaWidth) } else { stamp.padding(.horizontal, 4) }
             }
         }
     }
@@ -291,28 +291,49 @@ struct MessageBubble: View {
     // MARK: Reactions and failure
 
     /// Reactions take the line of the time, so they show it too.
-    private var reactions: some View {
+    /// - Parameter width: The largest width of the bubble.
+    private func reactions(width: CGFloat) -> some View {
         let mine = message.reactions?[chats.account.pid]
         let counts = Dictionary(grouping: (message.reactions ?? [:]).values, by: { $0 }).mapValues(\.count)
         let kinds = Reaction.allCases.filter { counts[$0.rawValue] != nil }
-        return HStack(alignment: .bottom, spacing: 5) {
-            ForEach(kinds, id: \.self) { kind in
-                HStack(spacing: 4) {
-                    Text(kind.emoji)
-                        .font(.system(size: 15))
-                    Text("\(counts[kind.rawValue] ?? 0)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(mine == kind.rawValue && row.isOwn ? Theme.ownBubble : .white)
+        // The padding and the time need about 60 points, and each reaction 52.
+        let perLine = max(1, Int((width - 60) / 52))
+        let lines = stride(from: 0, to: kinds.count, by: perLine).map { Array(kinds[$0..<min($0 + perLine, kinds.count)]) }
+        return VStack(alignment: .leading, spacing: 5) {
+            ForEach(lines, id: \.self) { line in
+                HStack(alignment: .bottom, spacing: 5) {
+                    ForEach(line, id: \.self) { kind in
+                        reactionButton(kind, count: counts[kind.rawValue] ?? 0, isMine: mine == kind.rawValue)
+                    }
+                    if line == lines.last {
+                        if !isTextOnly { Spacer(minLength: 0) }
+                        stamp
+                            .padding(.leading, 5)
+                    }
                 }
-                .padding(.horizontal, 8)
-                .frame(height: 28)
-                .background(reactionColor(isMine: mine == kind.rawValue))
-                .clipShape(Capsule())
             }
-            if !isTextOnly { Spacer(minLength: 0) }
-            stamp
-                .padding(.leading, 5)
         }
+    }
+
+    private func reactionButton(_ kind: Reaction, count: Int, isMine: Bool) -> some View {
+        Button {
+            react(kind)
+        } label: {
+            HStack(spacing: 4) {
+                Text(kind.emoji)
+                    .font(.system(size: 15))
+                Text("\(count)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isMine && row.isOwn ? Theme.ownBubble : .white)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(reactionColor(isMine: isMine))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: isMine)
+        .accessibilityLabel(Text("\(isMine ? "Remove reaction" : "React") \(kind.emoji), \(count)"))
     }
 
     private func reactionColor(isMine: Bool) -> Color {
@@ -331,36 +352,6 @@ struct MessageBubble: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 4)
-    }
-}
-
-extension View {
-    /// The shape of the view while its context menu is open.
-    @ViewBuilder func menuPreviewShape(_ shape: some Shape) -> some View {
-        #if os(iOS)
-        contentShape(.contextMenuPreview, shape)
-        #else
-        self
-        #endif
-    }
-}
-
-private enum Reaction: String, CaseIterable {
-    case love, fire, laugh, cry
-    case thumbsUp = "thumbs_up"
-    case thumbsDown = "thumbs_down"
-    case handsUp = "hands_up"
-
-    var emoji: String {
-        switch self {
-        case .love: "❤️"
-        case .fire: "🔥"
-        case .laugh: "😂"
-        case .cry: "😢"
-        case .thumbsUp: "👍"
-        case .thumbsDown: "👎"
-        case .handsUp: "🙌"
-        }
     }
 }
 
