@@ -8,14 +8,6 @@ the first unread message.
 
 Fix: load the history from `firstUnreadId` with the `from_message_id` parameter of the API.
 
-## A message as the artist can go out under the user's own name
-
-This happens when the user loses the right to post as the artist while the app is connected. The app
-learns about it only when the chats load again. Until then, Slipmat accepts the message and posts it
-under the user's own name.
-
-Fix: the API must refuse a message as the artist from a user without the right.
-
 ## Some messages of an artist look like messages of a member
 
 The API does not tell whether a `/me` or Markdown message is from the artist or from the member who

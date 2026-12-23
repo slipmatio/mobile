@@ -144,10 +144,6 @@ import SwiftUI
             }
             guard !Task.isCancelled else { return }
             do {
-                // Slipmat would post it under the name of the user.
-                if message.asArtist, !canPostAsArtist(in: chat) {
-                    throw Failure(errorDescription: "You can no longer post as \(message.nick).")
-                }
                 if let photo = message.photo?.source {
                     try await chat.setUploaded(upload(photo, with: message, to: chat), of: message.id)
                 } else {
@@ -174,17 +170,19 @@ import SwiftUI
             let contentRaw: String
             let type: String?
             let asUser: Bool
+            let asArtist: Bool
         }
         // Slipmat sets the type `ARTIST` itself.
         let body = Body(
             id: message.id, contentRaw: message.text, type: message.isAction ? message.type : nil,
-            asUser: !message.asArtist)
+            asUser: !message.asArtist, asArtist: message.asArtist)
         _ = try await api.post("chat/channels/\(chat.slug)/messages/", body)
     }
 
     private func upload(_ photo: URL, with message: ChatMessage, to chat: Chat) async throws -> ChatMessage.Photo {
         let fields = [
             "channel_slug": chat.slug, "id": message.id, "message": message.text, "as_user": "\(!message.asArtist)",
+            "as_artist": "\(message.asArtist)",
         ]
         return try await API.decode(api.upload("uploads/chat/", fields: fields, photo: photo) { part in
             Task { @MainActor in
