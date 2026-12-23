@@ -2,32 +2,6 @@
 
 Open-source Slipmat.io app for iOS and Android, built with [Skip Fuse](https://skip.dev).
 
-## Status
-
-Pre-alpha.
-
-- [x] Authentication
-- [ ] Chat
-  - [x] Channel list
-  - [x] Message history, live messages, sending
-  - [x] Channel info
-  - [x] User profiles
-  - [x] @-complete
-  - [x] Embeds / rich messages
-  - [x] Photo uploads
-  - [x] Slash commands
-  - [x] Artist chat header
-  - [x] Post as Artist/User for artist channels
-- [ ] Events
-  - [x] Upcoming / live event list
-  - [ ] Song requests
-    - [x] Browse / search songs
-    - [x] Request a song
-    - [ ] Send a shoutout
-  - [ ] Live event page
-- [ ] Homepage feed
-- [ ] Community
-
 ## Working Agreement
 
 - Read `learnings.md` before you build, or change the toolchain or project settings.
