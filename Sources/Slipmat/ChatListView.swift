@@ -37,6 +37,21 @@ extension Chat {
     var infoScreen: ChatScreen { personPID.map { .profile(pid: $0) } ?? .channelInfo(self) }
 }
 
+struct ChatListRow: Identifiable {
+    let id: String
+    let chat: Chat
+
+    static func rows(of chats: [Chat]) -> [ChatListRow] {
+        #if os(Android)
+        // A list on Android follows its first visible row. With a fixed ID for the first place, the list stays at the
+        // top when the pins change.
+        chats.enumerated().map { ChatListRow(id: $0 == 0 ? "first chat" : $1.id, chat: $1) }
+        #else
+        chats.map { ChatListRow(id: $0.id, chat: $0) }
+        #endif
+    }
+}
+
 struct ChatListView: View {
     @Binding var path: [ChatScreen]
     @Environment(Session.self) private var session
@@ -96,7 +111,8 @@ struct ChatListView: View {
         let all = chats.sortedChats
         let found = all.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
         List {
-            ForEach(found) { chat in
+            ForEach(ChatListRow.rows(of: found)) { row in
+                let chat = row.chat
                 let isPinned = chats.pinnedSlugs.contains(chat.slug)
                 link(to: chat)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))

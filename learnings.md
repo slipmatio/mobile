@@ -161,8 +161,11 @@ To compare the rows before and after, read them as text with `axe describe-ui` o
 The list keeps the first visible row in place, so the new first row is above the screen until the
 user scrolls up. In a test, scroll to the top before you read the rows.
 
-If the rows that change are the first ones, put a row of 1 point with a fixed ID above them. The
-list then stays at the top.
+If the rows that change are the first ones, give the first row a fixed ID. The list then stays at the
+top. The row keeps its state when its content changes, so a row that is swiped open stays open.
+
+An empty row with a fixed ID above them also works, but it leaves a gap. Skip makes each row at least
+48 points high.
 
 ## The visible rows jump when a row above them comes or goes
 

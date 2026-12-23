@@ -31,13 +31,16 @@ There is no fix, because the identity of these messages was never stored.
 
 ## Android
 
-### The chat list scrolls when the pins change
+### An open row of the chat list can act on the wrong chat
 
-- A chat that the user pins lands above the visible rows. The user must scroll up to see it.
-- When the user unpins the first visible chat, the list scrolls down with it.
+If the first row is swiped open when another chat takes its place, the row stays open, and its
+buttons act on the new chat. This happens when the pins change on another device. For the cause, see
+"Android: a row that moves to the top of a list is not visible" in `learnings.md`.
 
-This also happens when the pins change on another device. For the cause, see "Android: a row that
-moves to the top of a list is not visible" in `learnings.md`.
+### The chat list moves by one row when the pins change on another device
+
+This happens when the second chat is the first visible one, and the user unpins the first chat on
+another device.
 
 ### A chat shows old messages for a moment when it opens
 
