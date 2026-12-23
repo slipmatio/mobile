@@ -12,12 +12,14 @@ xcrun devicectl device process launch --console --terminate-existing \
 
 ## Server URLs
 
-The app uses `https://api.slipmat.io` and signs in on `https://slipmat.io`. To use another server in
-a debug build, on your machine or in CI, write its URLs to files that Git ignores, then build:
+The app uses `https://api.slipmat.io`, signs in on `https://slipmat.io` and plays the streams of
+`https://frankie.slipmat.io`. To use other servers in a debug build, on your machine or in CI, write
+their URLs to files that Git ignores, then build. Without a file, the app uses the normal URL:
 
 ```bash
 echo "https://api.example.com" > Sources/Slipmat/Resources/api-url.txt
 echo "https://example.com" > Sources/Slipmat/Resources/site-url.txt
+echo "https://stream.example.com" > Sources/Slipmat/Resources/stream-url.txt
 ```
 
 Release builds ignore these files.

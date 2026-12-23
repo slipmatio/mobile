@@ -12,6 +12,10 @@ struct MainView: View {
     let api: API
     @State var chats: ChatSession
     @State private var push = Push.shared
+    @State private var player = LivePlayer.shared
+    #if os(iOS)
+    @Namespace private var namespace
+    #endif
     @State private var tab = Tab.chat
     @State private var chatPath: [ChatScreen] = []
     @State private var width = WindowWidthKey.defaultValue
@@ -31,6 +35,10 @@ struct MainView: View {
                 .tabItem { SymbolLabel("Community", symbol: "person.2.fill") }
                 .tag(Tab.community)
         }
+        #if os(iOS)
+        .miniPlayerAccessory(
+            isVisible: player.event != nil && (tab != .chat || chatPath.isEmpty), namespace: namespace)
+        #endif
         .tint(Theme.accent)
         #if os(Android)
         .blur(radius: focus.isOpen ? 16 : 0)
@@ -44,6 +52,7 @@ struct MainView: View {
         .environment(chats)
         .environment(chats.events)
         .environment(chats.requests)
+        .environment(player)
         .environment(\.windowWidth, width)
         // Android cuts a long text without an ellipsis if this is not set.
         .truncationMode(.tail)
@@ -52,6 +61,12 @@ struct MainView: View {
             Button("OK") {}
         } message: {
             Text(chats.events.rsvpProblem ?? "")
+        }
+        .fullScreenCover(isPresented: $player.isPageOpen) {
+            LiveView(player: player)
+                #if os(iOS)
+                .zoomsFromMiniPlayer(namespace: namespace)
+                #endif
         }
         .task(id: scenePhase == .background) {
             if scenePhase != .background { await chats.events.run() }
@@ -95,6 +110,7 @@ struct MainView: View {
         if let chat = tap.chatSlug.flatMap(chats.chat) {
             Keyboard.close()
             focus.close()
+            player.isPageOpen = false
             tab = .chat
             chatPath = [.chat(chat)]
         } else if tap.chatSlug == nil || chats.isConnected {
@@ -143,6 +159,7 @@ struct PlaceholderView: View {
             }
             .foregroundStyle(Theme.muted)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .miniPlayerInset()
             .themedScreen()
             .navigationTitle(title)
         }

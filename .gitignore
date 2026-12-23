@@ -74,3 +74,4 @@ data/
 # Server URLs for debug builds
 api-url.txt
 site-url.txt
+stream-url.txt

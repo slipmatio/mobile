@@ -8,6 +8,7 @@ struct API: Sendable {
     let key: String?
 
     static let site = url("https://slipmat.io", override: "site-url")
+    static let streams = url("https://frankie.slipmat.io", override: "stream-url")
     private static let server = url("https://api.slipmat.io", override: "api-url")
 
     /// Debug builds use the URL in the `override` text file in `Resources` if it exists. Release builds always use

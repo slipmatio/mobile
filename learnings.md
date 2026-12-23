@@ -377,3 +377,8 @@ methods answer iOS from another thread. Use the variants with a completion handl
 ## Android: "This type has a constructor, so it must be initialized here"
 
 A transpiled class with a Kotlin superclass needs its own `init` that calls `super.init()`.
+
+## Android emulator: a video shows only its top left corner
+
+Seen with an HLS stream that has several qualities. With one quality, the picture is correct. The
+likely cause is the video decoder of the emulator. Not checked on a real phone.

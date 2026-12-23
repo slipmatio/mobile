@@ -34,9 +34,12 @@ struct Event: Decodable, Identifiable, Equatable {
 
     var photo: URL? { URL(web: photoUrl) }
     var page: URL { API.site.appending(path: absoluteUrl) }
+    var stream: URL { API.streams.appending(path: "hls/2/\(artist.slug).m3u8") }
     var isWarmup: Bool { status == "warmup" }
     /// Listeners can join it.
     var isOnAir: Bool { isWarmup || status == "live" }
+    /// The app cannot check a ticket, so listeners join those events on the website.
+    var opensInApp: Bool { isOnAir && ticketPrice == nil }
 
     /// Lists of events show it. The live list of the API has the same rule.
     var isListed: Bool {

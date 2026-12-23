@@ -62,6 +62,7 @@ struct ChatListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             list
+                .miniPlayerInset()
                 .themedScreen()
                 .navigationTitle(chats.isConnected ? "Chats" : "Connecting…")
                 .toolbar { accountItem }

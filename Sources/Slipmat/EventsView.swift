@@ -9,6 +9,7 @@ struct EventsView: View {
         NavigationStack {
             content
                 .safeAreaInset(edge: .bottom, spacing: 0) { problemBar }
+                .miniPlayerInset()
                 .themedScreen()
                 .navigationTitle("Events")
         }
@@ -186,6 +187,7 @@ struct UpcomingHeading: View {
 /// A live event, or the next one if nothing is live.
 struct EventCard: View {
     @Environment(EventStore.self) private var events
+    @Environment(LivePlayer.self) private var player
     @Environment(\.openURL) private var openURL
     @ScaledMetric private var textScale: CGFloat = 1
     let event: Event
@@ -195,7 +197,7 @@ struct EventCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 24)
         return Button {
-            openURL(event.page)
+            player.open(event, openURL: openURL)
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 artwork
