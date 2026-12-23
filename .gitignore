@@ -63,18 +63,9 @@ playground.xcworkspace
 # Add this line if you want to avoid checking in source code from Swift Package Manager dependencies.
 Packages/
 Package.pins
-Package.resolved
 #*.xcodeproj
 
 Carthage/Build/
-
-# fastlane
-
-**/fastlane/apikey.json
-**/fastlane/report.xml
-**/fastlane/README.md
-**/fastlane/Preview.html
-**/fastlane/test_output
 
 AGENTS.local.md
 local/

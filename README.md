@@ -2,18 +2,6 @@
 
 This is a free and open-source [Skip](https://skip.dev) dual-platform app project.
 
-<!-- TODO: add iOS screenshots to fastlane metadata
-## iPhone Screenshots
-
-<img alt="iPhone Screenshot" src="Darwin/fastlane/screenshots/en-US/1_en-US.png" style="width: 18%" /> <img alt="iPhone Screenshot" src="Darwin/fastlane/screenshots/en-US/2_en-US.png" style="width: 18%" /> <img alt="iPhone Screenshot" src="Darwin/fastlane/screenshots/en-US/3_en-US.png" style="width: 18%" /> <img alt="iPhone Screenshot" src="Darwin/fastlane/screenshots/en-US/4_en-US.png" style="width: 18%" /> <img alt="iPhone Screenshot" src="Darwin/fastlane/screenshots/en-US/5_en-US.png" style="width: 18%" />
--->
-
-<!-- TODO: add Android screenshots to fastlane metadata
-## Android Screenshots
-
-<img alt="Android Screenshot" src="Android/fastlane/metadata/android/en-US/images/phoneScreenshots/1_en-US.png" style="width: 18%" /> <img alt="Android Screenshot" src="Android/fastlane/metadata/android/en-US/images/phoneScreenshots/2_en-US.png" style="width: 18%" /> <img alt="Android Screenshot" src="Android/fastlane/metadata/android/en-US/images/phoneScreenshots/3_en-US.png" style="width: 18%" /> <img alt="Android Screenshot" src="Android/fastlane/metadata/android/en-US/images/phoneScreenshots/4_en-US.png" style="width: 18%" /> <img alt="Android Screenshot" src="Android/fastlane/metadata/android/en-US/images/phoneScreenshots/5_en-US.png" style="width: 18%" />
--->
-
 ## Building
 
 This project is both a stand-alone Swift Package Manager module, as well as an Xcode project that
@@ -64,9 +52,9 @@ turn them on, download `google-services.json` of your Firebase project to
 
 ## Releases
 
-To send a version to TestFlight, push a tag with its number, for example `v0.0.1`. The workflow in
-`.github/workflows/release.yml` builds and uploads the app. It takes the version from the tag, not
-from `Skip.env`.
+To release a version, push a tag with its number, for example `v0.0.1`. Xcode Cloud then sends the
+iOS app to TestFlight, and `.github/workflows/release.yml` adds the APK to a GitHub release. Both
+take the version from the tag, not from `Skip.env`.
 
 ## Testing
 

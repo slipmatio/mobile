@@ -1,28 +1,39 @@
-name: Release
+name: Android release
 
 on:
   push:
     tags: ["v*"]
 
-permissions:
-  contents: read
-
 jobs:
-  ios:
-    runs-on: xcode-27
+  android:
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
-    env:
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_PRIVATE_KEY_PATH: ${{ github.workspace }}/../asc.p8
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
-      - name: Write the App Store Connect key
+      - uses: skiptools/actions/setup-skip@v1
+        with:
+          run-doctor: false
+          install-swift-android-sdk: true
+          swift-android-sdk-version: 6.4.4
+      - name: Write the signing key and the Firebase config
         env:
-          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           umask 077
-          base64 --decode <<< "$ASC_PRIVATE_KEY_BASE64" > "$ASC_PRIVATE_KEY_PATH"
-      - name: Build and upload to TestFlight
-        run: scripts/release-ios.sh "${GITHUB_REF_NAME#v}" "$GITHUB_RUN_NUMBER"
+          base64 --decode <<< "$ANDROID_KEYSTORE_BASE64" > Android/app/keystore.jks
+          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" > .env
+          echo "$GOOGLE_SERVICES_JSON" > Android/app/google-services.json
+      - name: Build the APK
+        run: |
+          sed -i -E "s/^(MARKETING_VERSION =).*/\1 ${GITHUB_REF_NAME#v}/; s/^(CURRENT_PROJECT_VERSION =).*/\1 $GITHUB_RUN_NUMBER/" Skip.env
+          gradle -p Android assembleRelease
+      - name: Publish the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv .build/Android/app/outputs/apk/release/app-release.apk "Slipmat-$GITHUB_REF_NAME.apk"
+          gh release create "$GITHUB_REF_NAME" "Slipmat-$GITHUB_REF_NAME.apk" --verify-tag --prerelease --generate-notes
