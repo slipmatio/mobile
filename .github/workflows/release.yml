@@ -6,10 +6,9 @@ on:
 
 jobs:
   android:
-    # Swift 6.4 crashes after downloads with the libcurl of Ubuntu 26.04:
-    # https://github.com/swiftlang/swift-corelibs-foundation/pull/5491
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Skip needs Xcode to build an app, also for Android.
+    runs-on: macos-26
+    timeout-minutes: 120
     permissions:
       contents: write
     steps:
@@ -31,7 +30,7 @@ jobs:
           echo "$GOOGLE_SERVICES_JSON" > Android/app/google-services.json
       - name: Build the APK
         run: |
-          sed -i -E "s/^(MARKETING_VERSION =).*/\1 ${GITHUB_REF_NAME#v}/; s/^(CURRENT_PROJECT_VERSION =).*/\1 $GITHUB_RUN_NUMBER/" Skip.env
+          sed -i '' -E "s/^(MARKETING_VERSION =).*/\1 ${GITHUB_REF_NAME#v}/; s/^(CURRENT_PROJECT_VERSION =).*/\1 $GITHUB_RUN_NUMBER/" Skip.env
           gradle -p Android assembleRelease
       - name: Publish the APK
         env:
