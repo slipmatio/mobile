@@ -6,7 +6,9 @@ on:
 
 jobs:
   android:
-    runs-on: ubuntu-26.04
+    # Swift 6.4 crashes after downloads with the libcurl of Ubuntu 26.04:
+    # https://github.com/swiftlang/swift-corelibs-foundation/pull/5491
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: write
