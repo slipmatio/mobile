@@ -191,10 +191,16 @@ import SwiftUI
         })
     }
 
-    /// Loads the newest messages and the people of a chat that the user opens.
+    /// Loads the newest messages, with all the unread ones, and the people of a chat that the user opens.
     func open(_ chat: Chat) async throws {
         async let room: Void = loadRoom(of: chat)
-        let page = try await history(of: chat, before: nil)
+        var page = try await history(of: chat, before: nil)
+        if page.olderCursor != nil, let id = chat.readState?.firstUnreadId,
+           !page.messages.contains(where: { $0.id == id }) {
+            // With older messages above it, or the list loads them while it opens and loses its place.
+            page = try await history(of: chat, before: id)
+            page.messages += try await history(of: chat, from: id)
+        }
         chat.show(newest: page.messages, olderCursor: page.olderCursor)
         do {
             try await room
@@ -226,14 +232,31 @@ import SwiftUI
         return post
     }
 
+    private static let pageSize = 100
+
     private func history(of chat: Chat, before id: String?) async throws -> (messages: [ChatMessage], olderCursor: String?) {
-        let limit = 100
-        var query = ["limit": "\(limit)"]
-        query["before_message_id"] = id
+        let page = try await historyPage(of: chat, id.map { ["before_message_id": $0] } ?? [:])
+        return (page.filter { !ignoredPIDs.contains($0.pid) }, page.count == Self.pageSize ? page.first?.id : nil)
+    }
+
+    /// All messages from this one to the newest, because `Chat` cannot tell that some are missing before the end.
+    private func history(of chat: Chat, from id: String) async throws -> [ChatMessage] {
+        var messages: [ChatMessage] = []
+        var cursor: String? = id
+        while let id = cursor {
+            let page = try await historyPage(of: chat, ["from_message_id": id])
+            messages += page
+            cursor = page.count == Self.pageSize ? page.last?.id : nil
+        }
+        return messages.filter { !ignoredPIDs.contains($0.pid) }
+    }
+
+    private func historyPage(of chat: Chat, _ cursor: [String: String]) async throws -> [ChatMessage] {
+        let query = cursor.merging(["limit": "\(Self.pageSize)"]) { $1 }
         var page: [ChatMessage] = try await API.decode(api.get("chat/channels/\(chat.slug)/messages/", query: query))
         // The history leaves the reactions out only when there are none.
         for index in page.indices { page[index].reactions = page[index].reactions ?? [:] }
-        return (page.filter { !ignoredPIDs.contains($0.pid) }, page.count == limit ? page.first?.id : nil)
+        return page
     }
 
     /// The members of a chat come with their profiles, but people who have left it do not.

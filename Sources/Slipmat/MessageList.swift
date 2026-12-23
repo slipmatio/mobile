@@ -64,6 +64,7 @@ struct MessageList: View {
                 .padding(.top, 8)
             }
             .chatScrolling(
+                opensAtEnd: firstUnreadID == nil,
                 keepsEnd: isAtEnd && !holdsUnread || isLoadingOlder || isInsetChanging, isScrolling: $isScrolling
             ) { distance in
                 // The end also moves when rows get their real heights and when bars, the keyboard or a new line in the
@@ -114,17 +115,9 @@ struct MessageList: View {
             .onChange(of: chat.messages.last?.id) {
                 if isAtEnd || chat.messages.last?.delivery != nil { scrollToEnd(proxy) }
             }
-            // The unread messages can come after the list opens.
-            .onChange(of: chat.gapID) {
-                guard chat.gapID == nil, isAtEnd, let id = chat.readState?.firstUnreadId,
-                      chat.messages.contains(where: { $0.id == id })
-                else { return }
-                firstUnreadID = id
-                holdsUnread = true
-                // The messages change at the same time, and must not take the list back to its end.
-                isAtEnd = false
-                scrollToStart(proxy)
-            }
+            // The unread messages can come after the list opens, below or above the saved ones.
+            .onChange(of: chat.gapID) { goToUnread(proxy) }
+            .onChange(of: chat.messages.first?.id) { goToUnread(proxy) }
             // A message that fails gets one more line, and Slipmat adds cards some seconds after the message.
             .onChange(of: chat.messages) {
                 if isAtEnd { scrollToEnd(proxy) }
@@ -169,6 +162,17 @@ struct MessageList: View {
         }
     }
 
+    private func goToUnread(_ proxy: ScrollViewProxy) {
+        guard chat.gapID == nil, isAtEnd, let id = chat.readState?.firstUnreadId,
+              chat.messages.contains(where: { $0.id == id })
+        else { return }
+        firstUnreadID = id
+        holdsUnread = true
+        // The messages change at the same time, and must not take the list back to its end.
+        isAtEnd = false
+        scrollToStart(proxy)
+    }
+
     private func scrollToStart(_ proxy: ScrollViewProxy) {
         guard let startID else { return }
         proxy.scrollTo(startID, anchor: firstUnreadID == nil ? .bottom : .top)
@@ -207,15 +211,16 @@ struct MessageList: View {
 }
 
 private extension View {
-    /// Starts at the newest message, and reports the distance to it each time it changes.
+    /// Reports the distance to the newest message each time it changes. For the reason of `opensAtEnd`, see
+    /// "`ScrollViewProxy.scrollTo` does nothing, or stops at the wrong place" in `learnings.md`.
     @ViewBuilder func chatScrolling(
-        keepsEnd: Bool, isScrolling: Binding<Bool>, onMove: @escaping (_ distance: CGFloat) -> Void
+        opensAtEnd: Bool, keepsEnd: Bool, isScrolling: Binding<Bool>, onMove: @escaping (_ distance: CGFloat) -> Void
     ) -> some View {
         #if os(Android)
         self
         #else
         if #available(iOS 18, macOS 15, *) {
-            defaultScrollAnchor(.bottom, for: .initialOffset)
+            defaultScrollAnchor(opensAtEnd ? .bottom : .top, for: .initialOffset)
                 .defaultScrollAnchor(.top, for: .alignment)
                 // The distance to the end stays the same when messages come above, and the distance to the top when
                 // they come below.

@@ -190,6 +190,9 @@ copy, then assign it.
 - Android: in `onAppear` of the scroll view there are no rows yet, and the call is lost. Call it
   when the first row appears.
 - Android: rows added above during the scroll move the target. Load older rows after it.
+- iOS: from the end of a long `LazyVStack`, a scroll to a row far above lands at the end again. Only
+  the heights of the last rows are known. Start the list at its top, with
+  `defaultScrollAnchor(.top, for: .initialOffset)`, and scroll down from there.
 - With `anchor: .top`, the first scroll lands beside the row, because the heights below are estimates.
   Repeat it a few times, some milliseconds apart. Never repeat it from `onScrollGeometryChange`: each
   scroll changes the estimates, and the layout never ends.
