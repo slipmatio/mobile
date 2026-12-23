@@ -7,7 +7,7 @@ a connected iPhone, start the app from a terminal:
 
 ```bash
 xcrun devicectl device process launch --console --terminate-existing \
-  --environment-variables '{"OS_ACTIVITY_DT_MODE": "enable"}' --device <UDID> io.slipmat.mobile
+  --environment-variables '{"OS_ACTIVITY_DT_MODE": "enable"}' --device <UDID> io.slipmat.mobile.dev
 ```
 
 ## Server URLs

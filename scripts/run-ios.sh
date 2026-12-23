@@ -6,4 +6,4 @@ xcodebuild -workspace Project.xcworkspace -scheme "Slipmat App" -configuration D
   -destination "generic/platform=iOS Simulator" -derivedDataPath .build/Darwin/DerivedData -quiet \
   build SKIP_ACTION=none
 xcrun simctl install booted .build/Darwin/DerivedData/Build/Products/Debug-iphonesimulator/Slipmat.app
-xcrun simctl launch --terminate-running-process booted io.slipmat.mobile
+xcrun simctl launch --terminate-running-process booted io.slipmat.mobile.dev

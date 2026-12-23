@@ -144,7 +144,7 @@ also works. These do not help: a stack around the row, or the list without `.ani
 ## A SwiftUI bug does not show in a small test app
 
 Test in the real view. Put all variants of it in one build, and choose one with a launch argument:
-`xcrun simctl launch <UDID> io.slipmat.mobile -v A` sets the `UserDefaults` key `v` to `A`. Give
+`xcrun simctl launch <UDID> io.slipmat.mobile.dev -v A` sets the `UserDefaults` key `v` to `A`. Give
 each variant its own `List`, because a `switch` around a row can hide the bug.
 
 ## A scripted drag does not move the list row
@@ -350,7 +350,7 @@ The touch is too short. Use `axe touch --down --up --delay 0.15`.
 
 ## Test a push notification without Apple or Google
 
-- iOS: `xcrun simctl push booted io.slipmat.mobile payload.json`. This does not start a notification
+- iOS: `xcrun simctl push booted io.slipmat.mobile.dev payload.json`. This does not start a notification
   service extension, so only a push from Apple shows the photo of the sender.
 - Android: send the data to the receiver of Firebase, after `adb root`. The app must be closed with
   `am kill`, because Android sends nothing to an app after `am force-stop`.
