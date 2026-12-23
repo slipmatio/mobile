@@ -16,18 +16,18 @@ The fix has two parts:
 
 To test the first open, delete the messages of the chat that the app has saved.
 
-## Some messages of an artist look like messages of a member
+## Some old messages of an artist look like messages of a member
 
-The API does not tell whether a `/me` or Markdown message is from the artist or from the member who
-wrote it. The app compares the name on the message with the name of the artist, which fails in two
-cases:
+This affects only `/me` and Markdown messages from before the API stored whether the artist or the
+member speaks. For these, the app compares the name on the message with the name of the artist, which
+fails in two cases:
 
 - The artist has a new name. The old messages look like messages of the member, and lead to the
   member's profile.
 - The artist and the member have the same name. The member's own messages look like messages of the
   artist.
 
-Fix: the API must send the identity with each message.
+There is no fix, because the identity of these messages was never stored.
 
 ## Android
 

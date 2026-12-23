@@ -175,14 +175,14 @@ import SwiftUI
         // Slipmat sets the type `ARTIST` itself.
         let body = Body(
             id: message.id, contentRaw: message.text, type: message.isAction ? message.type : nil,
-            asUser: !message.asArtist, asArtist: message.asArtist)
+            asUser: message.asArtist != true, asArtist: message.asArtist == true)
         _ = try await api.post("chat/channels/\(chat.slug)/messages/", body)
     }
 
     private func upload(_ photo: URL, with message: ChatMessage, to chat: Chat) async throws -> ChatMessage.Photo {
         let fields = [
-            "channel_slug": chat.slug, "id": message.id, "message": message.text, "as_user": "\(!message.asArtist)",
-            "as_artist": "\(message.asArtist)",
+            "channel_slug": chat.slug, "id": message.id, "message": message.text,
+            "as_user": "\(message.asArtist != true)", "as_artist": "\(message.asArtist == true)",
         ]
         return try await API.decode(api.upload("uploads/chat/", fields: fields, photo: photo) { part in
             Task { @MainActor in

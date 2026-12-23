@@ -36,8 +36,9 @@ struct ChatMessage: Identifiable, Equatable {
     /// The reaction of each person, by PID. Only the history has them, not the messages from the socket.
     var reactions: [String: String]?
     var delivery: Delivery?
-    /// Whether this device sends the message in the name of the artist, also when it tries again later.
-    var asArtist = false
+    /// Whether a member posted the message as the artist. It then has the PID of the member and the name of the artist.
+    /// `nil` if the server did not send it. Then only the type can tell it.
+    var asArtist: Bool?
 
     var isSystem: Bool { type == "SYSTEM" }
     /// A "/me" message, such as "Uninen waves".
@@ -97,7 +98,7 @@ extension ChatMessage {
 /// The API leaves out null and default values, so those fields are optional.
 extension ChatMessage: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case id, type, pid, nick, content, createdAt, lastModifiedAt, isHidden, meta, reactions
+        case id, type, pid, nick, content, createdAt, lastModifiedAt, isHidden, asArtist, meta, reactions
     }
 
     private struct Meta: Decodable {
@@ -117,6 +118,7 @@ extension ChatMessage: Decodable {
         createdAt = try values.decode(Date.self, forKey: .createdAt)
         lastModifiedAt = try values.decodeIfPresent(Date.self, forKey: .lastModifiedAt)
         isHidden = try values.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
+        asArtist = try values.decodeIfPresent(Bool.self, forKey: .asArtist)
         reactions = try values.decodeIfPresent([String: String].self, forKey: .reactions)
         let meta = try values.decodeIfPresent(Meta.self, forKey: .meta)
         eventType = meta?.eventType

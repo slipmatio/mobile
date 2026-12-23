@@ -112,12 +112,12 @@ struct DraftPhoto: Identifiable {
         return urls.filter { seen.insert($0).inserted }.prefix(20).map { PhotoItem(url: $0) }
     }
 
-    /// Whether a member posted the message as the artist. It then has the PID of the member and the name of the artist.
+    /// See `ChatMessage.asArtist`.
     func isFromArtist(_ message: ChatMessage) -> Bool {
         switch message.type {
         case "ARTIST": true
-        // These keep their type.
-        case "ACTION", "MARKDOWN": message.nick == artist?.name
+        // The name is only a guess, for old messages: the artist can have a new name, or the name of the member.
+        case "ACTION", "MARKDOWN": message.asArtist ?? (message.nick == artist?.name)
         default: false
         }
     }

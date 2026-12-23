@@ -114,6 +114,13 @@ final class Store: @unchecked Sendable {
                 try db.exec(sql: "CREATE TABLE own_names (pid TEXT, artist_slug TEXT, PRIMARY KEY (pid, artist_slug))")
             },
             { db in try db.exec(sql: "ALTER TABLE memberships ADD COLUMN manage_events INTEGER NOT NULL DEFAULT 0") },
+            { db in
+                // The value was correct only for messages that are not sent.
+                try db.exec(sql: "ALTER TABLE messages RENAME COLUMN as_artist TO old_as_artist")
+                try db.exec(sql: "ALTER TABLE messages ADD COLUMN as_artist INTEGER")
+                try db.exec(sql: "UPDATE messages SET as_artist = old_as_artist WHERE failure IS NOT NULL")
+                try db.exec(sql: "ALTER TABLE messages DROP COLUMN old_as_artist")
+            },
         ])
         return db
     }
@@ -335,7 +342,7 @@ extension Store {
             SQLValue(message.photo?.url), SQLValue(message.photo?.width), SQLValue(message.photo?.height),
             SQLValue(message.post?.kind), SQLValue(message.post?.title), SQLValue(message.post?.lang),
             SQLValue(message.post?.lines), SQLValue(failure), SQLValue(message.photo?.thumbnailUrl),
-            SQLValue(message.photo?.file), .long(message.asArtist ? 1 : 0),
+            SQLValue(message.photo?.file), SQLValue(message.asArtist.map { $0 ? 1 : 0 }),
         ])
         for pid in message.mentions { try db.insert("mentions", [id, .text(pid)]) }
         for (pid, reaction) in message.reactions ?? [:] { try db.insert("reactions", [id, .text(pid), .text(reaction)]) }
@@ -405,7 +412,7 @@ extension Store {
                     MarkdownPost(kind: $0, title: row[13].textValue, lang: row[14].textValue, lines: row[15].int)
                 },
                 cards: cards[id] ?? [], reactions: reactions[id] ?? [:],
-                delivery: row[16].textValue.map { .failed($0) }, asArtist: row[19].int == 1))
+                delivery: row[16].textValue.map { .failed($0) }, asArtist: row[19].int.map { $0 == 1 }))
         }
         return messages
     }
