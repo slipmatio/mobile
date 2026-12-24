@@ -434,3 +434,10 @@ answer about the crash report. `-crash-report-mode never` prevents that.
 
 Skip's version of the modifier takes the touches itself, and shares them only with direct siblings in Compose, which the
 wrappers of an overlay are not. Leave the modifier out: a view without gestures does not take touches.
+
+## Android: "empty/missing DT_HASH/DT_GNU_HASH" when a library loads
+
+Older Swift SDKs had libraries that broke when Gradle removed their symbols. The app template of Skip
+therefore has `keepDebugSymbols.add("**/*.so")`, which doubles the size of the libraries. Swift 6.4.4
+works without it. If the error comes back after an upgrade, keep the symbols of only the library that
+the error names.

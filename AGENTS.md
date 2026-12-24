@@ -43,7 +43,7 @@ xcodebuild -workspace Project.xcworkspace -scheme "Slipmat App" \
   -destination "generic/platform=iOS Simulator" build SKIP_ACTION=none
 
 # Full Android release build
-gradle -p Android assembleRelease
+SKIP_EXPORT_ARCHS=aarch64 gradle -p Android assembleRelease
 ```
 
 **NEVER run a full build without a good reason.** They take minutes.

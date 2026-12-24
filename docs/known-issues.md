@@ -18,20 +18,6 @@ another device.
 The oldest loaded messages are visible for about 0.5 s in a debug build. Then the chat shows the
 correct place.
 
-### The APK is very large
-
-The APK of 0.0.6 has 559 MB. In 0.0.5, 96 % is native code: 163 to 181 MB for each of `arm64-v8a`,
-`armeabi-v7a` and `x86_64`. It is stored without compression and with its symbols.
-
-To study:
-
-- **One APK for each architecture.** Phones need no `x86_64`.
-- **Remove the symbols.** `keepDebugSymbols` in `Android/app/build.gradle.kts` keeps them. Without
-  them, the `arm64-v8a` libraries of 0.0.5 have about 87 MB. Nobody has tested if the app still
-  works.
-- **Compress the libraries** with `useLegacyPackaging`. In a ZIP, the 87 MB become 32 MB. The
-  installation then takes longer.
-
 ## iOS
 
 ### A new message moves the list down in a short chat

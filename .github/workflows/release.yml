@@ -29,6 +29,9 @@ jobs:
           echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" > .env
           echo "$GOOGLE_SERVICES_JSON" > Android/app/google-services.json
       - name: Build the APK
+        env:
+          # Without it, Skip also compiles the architectures that the release build leaves out.
+          SKIP_EXPORT_ARCHS: aarch64
         run: |
           sed -i '' -E "s/^(MARKETING_VERSION =).*/\1 ${GITHUB_REF_NAME#v}/; s/^(CURRENT_PROJECT_VERSION =).*/\1 $GITHUB_RUN_NUMBER/" Skip.env
           gradle -p Android assembleRelease
