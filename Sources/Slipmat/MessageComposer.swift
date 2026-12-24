@@ -32,6 +32,7 @@ struct MessageComposer: View {
                         .padding(.bottom, 6)
                 }
             }
+            // Not in a `GlassEffectContainer`: see "a menu or an avatar in a glass bar" in `learnings.md`.
             HStack(alignment: .bottom, spacing: 8) {
                 if let openMenu {
                     Button(action: openMenu) {
@@ -48,7 +49,6 @@ struct MessageComposer: View {
                     attachAudio: attach)
                 field
             }
-            .glassGroup()
         }
         .animation(.snappy(duration: 0.22), value: confirmation)
         .padding(.horizontal, 12)
@@ -251,19 +251,6 @@ struct MessageComposer: View {
 }
 
 private extension View {
-    /// Glass must not show other glass through it, so the button and the field share one container.
-    @ViewBuilder func glassGroup() -> some View {
-        #if os(Android)
-        self
-        #else
-        if #available(iOS 26, macOS 26, *) {
-            GlassEffectContainer(spacing: 0) { self }
-        } else {
-            self
-        }
-        #endif
-    }
-
     @ViewBuilder func composerField() -> some View {
         #if os(Android)
         background(Theme.panel).clipShape(RoundedRectangle(cornerRadius: 21))

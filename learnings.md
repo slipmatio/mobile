@@ -295,6 +295,8 @@ The error is in a `_Bridge.swift` file. A type in an `#if SKIP` block has a clos
 
 - A `Menu` inside a view with `glassEffect` turns that whole view into the menu when it opens. Put
   the menu in an `overlay` after `glassEffect`.
+- Do not put a `Menu` and other glass with `interactive()` in one `GlassEffectContainer`. The glass
+  takes the taps on the menu items that lie over it: the item lights up, and nothing happens.
 - A part of a `safeAreaBar` that is not glass makes iOS blur the end of the content behind the bar,
   also in lists that lie over that content. `scrollEdgeEffectHidden(true, for: .bottom)` stops it.
 - A menu shows only an `Image` as an icon, no other view. Draw the view with `ImageRenderer`.

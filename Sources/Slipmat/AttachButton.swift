@@ -75,24 +75,55 @@ struct AttachButton: View {
     }
 
     private var button: some View {
+        AttachMenu(
+            limit: limit, choosePhotos: { isChoosing = true }, takePhoto: takePhoto, chooseAudio: chooseAudio)
+            #if !os(Android)
+            .equatable()
+            #endif
+    }
+
+    private func chooseAudio() {
+        #if os(Android)
+        AndroidFiles.pickAudio { uri in attachAudio { try await AudioFiles.audio(from: uri) } }
+        #else
+        isChoosingAudio = true
+        #endif
+    }
+
+    private func takePhoto() {
+        #if os(Android)
+        AndroidPhotos.takePhoto { uri in attach([{ try await PhotoMaker.shared.photo(from: uri) }]) }
+        #elseif os(iOS)
+        Task {
+            if await AVCaptureDevice.requestAccess(for: .video) { isTaking = true } else { isCameraRefused = true }
+        }
+        #endif
+    }
+}
+
+/// Each new message makes the composer again. On iOS, an update of the open menu cancels the touch of the user, so only
+/// `limit` counts as a change. The closures must not depend on anything else that changes.
+struct AttachMenu: View, Equatable {
+    let limit: Int
+    let choosePhotos: () -> Void
+    let takePhoto: () -> Void
+    let chooseAudio: () -> Void
+
+    nonisolated static func == (a: AttachMenu, b: AttachMenu) -> Bool { a.limit == b.limit }
+
+    var body: some View {
         Menu {
-            Button {
-                isChoosing = true
-            } label: {
+            Button(action: choosePhotos) {
                 SymbolLabel("Photo library", symbol: "photo.on.rectangle")
             }
             .disabled(limit <= 0)
             if hasCamera {
-                Button {
-                    takePhoto()
-                } label: {
+                Button(action: takePhoto) {
                     SymbolLabel("Camera", symbol: "camera")
                 }
                 .disabled(limit <= 0)
             }
-            Button {
-                chooseAudio()
-            } label: {
+            Button(action: chooseAudio) {
                 SymbolLabel("MP3 file", symbol: "music.note")
             }
         } label: {
@@ -107,14 +138,6 @@ struct AttachButton: View {
         #endif
     }
 
-    private func chooseAudio() {
-        #if os(Android)
-        AndroidFiles.pickAudio { uri in attachAudio { try await AudioFiles.audio(from: uri) } }
-        #else
-        isChoosingAudio = true
-        #endif
-    }
-
     private var hasCamera: Bool {
         #if os(iOS)
         UIImagePickerController.isSourceTypeAvailable(.camera)
@@ -122,16 +145,6 @@ struct AttachButton: View {
         AndroidPhotos.hasCamera()
         #else
         false
-        #endif
-    }
-
-    private func takePhoto() {
-        #if os(Android)
-        AndroidPhotos.takePhoto { uri in attach([{ try await PhotoMaker.shared.photo(from: uri) }]) }
-        #elseif os(iOS)
-        Task {
-            if await AVCaptureDevice.requestAccess(for: .video) { isTaking = true } else { isCameraRefused = true }
-        }
         #endif
     }
 }
