@@ -21,6 +21,8 @@ struct MessageList: View {
     /// below a list that is at its end, so without this the list goes back there.
     @State private var holdsUnread: Bool
     @State private var isScrolling = false
+    /// The user scrolls toward the newest message. Only Android reports it.
+    @State private var isReturning = false
     @State private var isLoadingOlder = false
     /// The part of `topInset` that moves all rows, so that the "Unread messages" line is below the header when the list
     /// opens. A header must not move the messages that the user reads, so the rest only adds space above the first row.
@@ -31,7 +33,7 @@ struct MessageList: View {
     /// be set before the space changes.
     @State private var isInsetChanging = false
     /// The list is at its end if the distance is not larger.
-    nonisolated fileprivate static let endMargin: CGFloat = 60
+    private static let endMargin: CGFloat = 60
 
     init(
         chat: Chat, isLive: Bool, topInset: CGFloat, openPhoto: @escaping (URL) -> Void,
@@ -74,18 +76,23 @@ struct MessageList: View {
                 // composer come in.
                 if isScrolling { holdsUnread = false }
                 if isScrolling || holdsUnread || !isAtEnd {
-                    isAtEnd = distance <= Self.endMargin
+                    // On Android, a new message is first below the end. It must not stop a user who scrolls back to the
+                    // end of a busy chat.
+                    isAtEnd = distance <= Self.endMargin || isAtEnd && isReturning
                 } else if distance > 1 {
                     scrollToEnd(proxy)
                 }
             }
             #if os(Android)
-            .onScrollGeometryChange(for: ScrollEnd.self, of: { ScrollEnd($0) }) { old, new in
-                if old.height == new.height {
-                    isAtEnd = new.isNear
-                } else if isAtEnd {
-                    // The keyboard makes the list smaller, and covers the newest messages.
-                    scrollToEnd(proxy)
+            .composeModifier {
+                UserScroll { isUp in
+                    if !isScrolling { isScrolling = true }
+                    if isReturning == isUp { isReturning = !isUp }
+                } onEnd: {
+                    // The system refuses each scroll of the app while a finger moves the list.
+                    if isReturning, isAtEnd { scrollToEnd(proxy) }
+                    isScrolling = false
+                    isReturning = false
                 }
             }
             #endif
@@ -212,6 +219,12 @@ struct MessageList: View {
 
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
         holdsUnread = false
+        #if os(Android)
+        // The scroll starts some frames later. Until then, new messages must not turn this off again.
+        isAtEnd = true
+        // The scroll stops a fling, which then has no `onEnd`.
+        isScrolling = false
+        #endif
         // An animated scroll over rows of unknown height stops before the end.
         if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
     }
@@ -249,7 +262,7 @@ private extension View {
         opensAtEnd: Bool, keepsEnd: Bool, isScrolling: Binding<Bool>, onMove: @escaping (_ distance: CGFloat) -> Void
     ) -> some View {
         #if os(Android)
-        self
+        onScrollGeometryChange(for: CGFloat.self, of: \.distanceToEnd) { onMove($1) }
         #else
         if #available(iOS 18, macOS 15, *) {
             defaultScrollAnchor(opensAtEnd ? .bottom : .top, for: .initialOffset)
@@ -297,13 +310,55 @@ private extension ScrollGeometry {
     var distanceToEnd: CGFloat { contentSize.height - visibleRect.maxY + contentInsets.bottom }
 }
 
-@available(iOS 18, macOS 15, *)
-private struct ScrollEnd: Equatable {
-    let isNear: Bool
-    let height: CGFloat
+#if SKIP
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 
-    init(_ geometry: ScrollGeometry) {
-        isNear = geometry.distanceToEnd <= MessageList.endMargin
-        height = geometry.containerSize.height
+/// Reports the drags and flings of the user. `ScrollViewProxy` does not cause a report, and neither do new rows.
+struct UserScroll: ContentModifier {
+    let onMove: (_ isUp: Bool) -> Void
+    let onEnd: () -> Void
+
+    init(onMove: @escaping (_ isUp: Bool) -> Void, onEnd: @escaping () -> Void) {
+        self.onMove = onMove
+        self.onEnd = onEnd
+    }
+
+    func modify(view: any View) -> any View {
+        ComposeView { context in
+            let currentMove = rememberUpdatedState(onMove)
+            let currentEnd = rememberUpdatedState(onEnd)
+            let connection = remember {
+                UserScrollConnection(onMove: { currentMove.value($0) }, onEnd: { currentEnd.value() })
+            }
+            view.Compose(context: context.content(modifier: context.modifier.nestedScroll(connection)))
+        }
     }
 }
+
+private final class UserScrollConnection: NestedScrollConnection {
+    let onMove: (Bool) -> Void
+    let onEnd: () -> Void
+
+    init(onMove: @escaping (Bool) -> Void, onEnd: @escaping () -> Void) {
+        self.onMove = onMove
+        self.onEnd = onEnd
+    }
+
+    override func onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) -> Offset {
+        if consumed.y != Float(0.0) { onMove(consumed.y > Float(0.0)) }
+        return Offset.Zero
+    }
+
+    // SKIP DECLARE: override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity
+    override func onPostFling(consumed: Velocity, available: Velocity) -> Velocity {
+        onEnd()
+        return Velocity.Zero
+    }
+}
+#endif
