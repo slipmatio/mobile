@@ -15,6 +15,7 @@ This project is in **alpha**. We're still evaluating the [Skip framework](https:
   - [x] @-complete
   - [x] Embeds / rich messages
   - [x] Photo uploads
+  - [x] Audio messages
   - [x] Slash commands
   - [x] Artist chat header
   - [x] Post as Artist/User for artist channels

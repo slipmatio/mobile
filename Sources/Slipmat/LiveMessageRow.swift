@@ -154,9 +154,9 @@ struct LiveMessageRow: View {
             .liveCard()
         }
         let links = showsLinkPreviews ? message.cards : []
-        if message.post != nil || !links.isEmpty {
+        if message.audio != nil || message.post != nil || !links.isEmpty {
             MessageCards(
-                message: message, links: links, isOwn: false, width: width, stamp: nil, isBelowText: false,
+                message: message, chat: chat, links: links, isOwn: false, width: width, stamp: nil, isBelowText: false,
                 hasSmallCovers: true, openProfile: openProfile, openPost: openPost)
                 .liveCard()
         }

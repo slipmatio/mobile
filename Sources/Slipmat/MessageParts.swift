@@ -62,10 +62,11 @@ struct MessagePhoto: View {
     }
 }
 
-/// The post and the links of a message, from edge to edge.
+/// The MP3 file, the post and the links of a message, from edge to edge.
 struct MessageCards: View {
     @Environment(ChatSession.self) private var chats
     let message: ChatMessage
+    let chat: Chat
     let links: [LinkCard]
     let isOwn: Bool
     let width: CGFloat
@@ -73,11 +74,18 @@ struct MessageCards: View {
     let stamp: Stamp?
     let isBelowText: Bool
     let hasSmallCovers: Bool
+    /// See `AudioCard`.
+    var showsPlayer = false
     let openProfile: (_ pid: String) -> Void
     let openPost: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let audio = message.audio {
+                AudioCard(
+                    message: message, audio: audio, chat: chat, isOwn: isOwn, width: width, stamp: stamp,
+                    isBelowText: isBelowText, showsPlayer: showsPlayer)
+            }
             if let post = message.post {
                 if post.isSnippet {
                     SnippetCard(message: message, post: post, isOwn: isOwn, width: width, stamp: stamp, open: openPost)
@@ -152,7 +160,7 @@ extension ChatMessage {
 
     /// The text of a message of one to three emoji, which shows them large.
     func largeEmoji(_ runs: [TextRun]) -> String? {
-        guard photo == nil, !isAction, runs.count == 1 else { return nil }
+        guard photo == nil, audio == nil, !isAction, runs.count == 1 else { return nil }
         let text = runs[0].text.filter { !$0.isWhitespace }
         let isEmoji = text.allSatisfy { character in
             let scalars = character.unicodeScalars
@@ -173,7 +181,13 @@ extension ChatSession {
         if let url = message.cards.first?.url, message.text != url.absoluteString {
             actions.append(MessageAction(title: "Copy link", symbol: "link") { Clipboard.copy(url.absoluteString) })
         }
-        if message.delivery == .sending, message.photo != nil {
+        if let audio = message.audio, message.delivery == nil {
+            actions.append(MessageAction(title: "Download", symbol: "arrow.down.to.line") {
+                AudioDownload.shared.start(audio)
+            })
+        }
+        let isUploading = message.audio != nil && chat.uploadProgress[message.id] ?? 0 < 1
+        if message.delivery == .sending, message.photo != nil || isUploading {
             actions.append(MessageAction(title: "Cancel sending", symbol: "xmark", isDestructive: true) {
                 self.cancel(message, in: chat)
             })

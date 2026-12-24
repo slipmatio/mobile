@@ -15,6 +15,7 @@ struct MessageComposer: View {
     @State private var confirmation: String?
     @State private var isRunning = false
     @State private var isChoosingPhotos = false
+    @State private var isOpeningAudio = false
     @State private var showsHelp = false
     @State private var deletion: ChatMessage?
     private static let maxLength = 300
@@ -43,7 +44,8 @@ struct MessageComposer: View {
                     .accessibilityLabel("Menu")
                 }
                 AttachButton(
-                    limit: Chat.maxDraftPhotos - chat.draftPhotos.count, isChoosing: $isChoosingPhotos, attach: attach)
+                    limit: Chat.maxDraftPhotos - chat.draftPhotos.count, isChoosing: $isChoosingPhotos, attach: attach,
+                    attachAudio: attach)
                 field
             }
             .glassGroup()
@@ -92,6 +94,12 @@ struct MessageComposer: View {
                     DraftPhotos(chat: chat, openPhoto: openPhoto)
                         .transition(.opacity)
                 }
+                if chat.draftAudio != nil || isOpeningAudio {
+                    DraftAudio(audio: isOpeningAudio ? nil : chat.draftAudio) {
+                        withAnimation(.snappy(duration: 0.25)) { chat.draftAudio = nil }
+                    }
+                    .transition(.opacity)
+                }
             }
             HStack(alignment: .bottom, spacing: 0) {
                 ComposerField(
@@ -130,8 +138,8 @@ struct MessageComposer: View {
     private var speaker: String { chats.speakingArtist(in: chat)?.name ?? chats.account.handle }
 
     private var prompt: String {
-        guard canPostAsArtist else { return chat.draftPhotos.isEmpty ? "Message" : "Add a caption" }
-        return "\(chat.draftPhotos.isEmpty ? "Message" : "Caption") as \(speaker)"
+        guard canPostAsArtist else { return chat.hasDraftFiles ? "Add a caption" : "Message" }
+        return "\(chat.hasDraftFiles ? "Caption" : "Message") as \(speaker)"
     }
 
     private var sendSymbol: some View {
@@ -149,12 +157,12 @@ struct MessageComposer: View {
         }
     }
 
-    private var isEmpty: Bool { text.isEmpty && chat.draftPhotos.isEmpty }
+    private var isEmpty: Bool { text.isEmpty && !chat.hasDraftFiles }
 
     private var text: String { chat.draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var canSend: Bool {
-        !isEmpty && tooLong == nil && chat.draftPhotos.allSatisfy { $0.photo != nil }
+        !isEmpty && tooLong == nil && !isOpeningAudio && chat.draftPhotos.allSatisfy { $0.photo != nil }
     }
 
     private var tooLong: String? {
@@ -179,8 +187,22 @@ struct MessageComposer: View {
         }
     }
 
+    private func attach(_ load: @escaping AudioLoader) {
+        problem = nil
+        withAnimation(.snappy(duration: 0.25)) { isOpeningAudio = true }
+        Task {
+            do {
+                chat.draftAudio = try await load()
+            } catch {
+                Log.error("Could not add a file: \(error)")
+                problem = (error as? Failure)?.errorDescription ?? "Could not open the file."
+            }
+            withAnimation(.snappy(duration: 0.25)) { isOpeningAudio = false }
+        }
+    }
+
     private var commandRange: [Range<Int>] {
-        guard chat.draftPhotos.isEmpty, let typed = TypedCommand(in: chat.draft), typed.command != nil else { return [] }
+        guard !chat.hasDraftFiles, let typed = TypedCommand(in: chat.draft), typed.command != nil else { return [] }
         return [0..<typed.length]
     }
 
@@ -189,11 +211,11 @@ struct MessageComposer: View {
     }
 
     private func send() {
-        if chat.draftPhotos.isEmpty, let command = TypedCommand(in: text) {
+        if !chat.hasDraftFiles, let command = TypedCommand(in: text) {
             return run { show(try await chats.run(command, in: chat)) }
         }
         do {
-            try chats.send(text, photos: chat.draftPhotos.compactMap(\.photo), to: chat)
+            try chats.send(text, photos: chat.draftPhotos.compactMap(\.photo), audio: chat.draftAudio, to: chat)
             withAnimation(.snappy(duration: 0.25)) { chat.clearDraft() }
         } catch {
             problem = error.localizedDescription

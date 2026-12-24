@@ -78,6 +78,11 @@ struct DraftPhoto: Identifiable {
         didSet {
             store?.save(allMessages, replacing: oldValue, in: slug)
             messages = allMessages.filter { !$0.isEventNotice }
+            // The sound of a deleted message must not go on.
+            if let id = AudioPlayer.shared.messageID, oldValue.contains(where: { $0.id == id }),
+               !allMessages.contains(where: { $0.id == id }) {
+                AudioPlayer.shared.stop()
+            }
         }
     }
     /// The messages for the chat list.
@@ -102,7 +107,10 @@ struct DraftPhoto: Identifiable {
     }
     /// One message has one photo, so each of these becomes a message.
     static let maxDraftPhotos = 10
-    /// How much of each photo is sent, from 0 to 1, by message ID.
+    /// The MP3 file that the user has chosen but not sent.
+    var draftAudio: ChatMessage.Audio? { didSet { save() } }
+    var hasDraftFiles: Bool { !draftPhotos.isEmpty || draftAudio != nil }
+    /// How much of each file is sent, from 0 to 1, by message ID.
     var uploadProgress: [String: Double] = [:]
 
     /// The messages that have been on screen.
@@ -169,6 +177,7 @@ struct DraftPhoto: Identifiable {
         _gapID = record.gapID
         _draft = record.draft
         _draftPhotos = draftPhotos.map { DraftPhoto(photo: $0) }
+        _draftAudio = record.draftAudio
         // The database does not tell whether the server has older messages.
         olderCursor = record.hasHistory ? messages.first { $0.delivery == nil }?.id : nil
     }
@@ -176,7 +185,7 @@ struct DraftPhoto: Identifiable {
     private func save() {
         let record = ChatRecord(
             slug: slug, personPID: personPID, name: name, photoURL: photoURL, artist: artist, isMuted: isMuted,
-            draft: draft, hasHistory: hasHistory, gapID: gapID, readState: readState)
+            draft: draft, draftAudio: draftAudio, hasHistory: hasHistory, gapID: gapID, readState: readState)
         guard record != saved else { return }
         saved = record
         store?.save(record)
@@ -194,9 +203,9 @@ struct DraftPhoto: Identifiable {
                 gapID = allMessages.last { $0.delivery == nil }?.id
                 hasHistory = gapID != nil
             }
-            // The summary can confirm a text that this device sent. It lacks photos and cards, so nothing else changes.
+            // The summary can confirm a text that this device sent. It lacks files and cards, so nothing else changes.
             let known = allMessages.first { $0.id == last.id }
-            if known == nil || known?.delivery != nil && known?.photo == nil { merge([last]) }
+            if known == nil || known?.delivery != nil && known?.photo == nil && known?.audio == nil { merge([last]) }
         }
     }
 
@@ -263,6 +272,12 @@ struct DraftPhoto: Identifiable {
         allMessages[index].photo?.thumbnailUrl = photo.thumbnailUrl
     }
 
+    /// The same for an MP3 file.
+    func setUploaded(_ audio: ChatMessage.Audio, of id: String) {
+        guard let index = allMessages.firstIndex(where: { $0.id == id && $0.delivery != nil }) else { return }
+        allMessages[index].audio = audio
+    }
+
     /// Adds a photo that is still loading to the draft. Returns `nil` if there are too many.
     func addDraftPhoto() -> DraftPhoto.ID? {
         guard draftPhotos.count < Self.maxDraftPhotos else { return nil }
@@ -284,6 +299,7 @@ struct DraftPhoto: Identifiable {
     func clearDraft() {
         draft = ""
         draftPhotos = []
+        draftAudio = nil
     }
 
     func setReaction(_ reaction: String?, of pid: String, to id: String) {

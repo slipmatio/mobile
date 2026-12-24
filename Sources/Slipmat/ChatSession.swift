@@ -136,19 +136,21 @@ import SwiftUI
     }
 
     /// Shows the messages at once. Throws only if Slipmat cannot take such a message at all.
-    func send(_ text: String, photos: [ChatMessage.Photo], to chat: Chat) throws {
+    func send(_ text: String, photos: [ChatMessage.Photo], audio: ChatMessage.Audio? = nil, to chat: Chat) throws {
+        let hasFiles = !photos.isEmpty || audio != nil
         let action = text.hasPrefix("/me ") ? text.dropFirst(4).trimmingCharacters(in: .whitespaces) : nil
-        if text.hasPrefix("/"), action == nil || !photos.isEmpty {
-            throw Failure(errorDescription: "A \(photos.isEmpty ? "message" : "caption") cannot start with a slash.")
+        if text.hasPrefix("/"), action == nil || hasFiles {
+            throw Failure(errorDescription: "A \(hasFiles ? "caption" : "message") cannot start with a slash.")
         }
         let artist = speakingArtist(in: chat)
-        let messages = if photos.isEmpty {
-            [ChatMessage(sending: action ?? text, isAction: action != nil, from: account, as: artist)]
-        } else {
-            // The text comes below all the photos, as in the composer.
+        let messages = if hasFiles {
+            // The text goes with the last file, as in the composer.
             photos.indices.map {
-                ChatMessage(sending: $0 == photos.count - 1 ? text : "", photo: photos[$0], from: account, as: artist)
-            }
+                let isLast = audio == nil && $0 == photos.count - 1
+                return ChatMessage(sending: isLast ? text : "", photo: photos[$0], from: account, as: artist)
+            } + [audio].compactMap { $0 }.map { ChatMessage(sending: text, audio: $0, from: account, as: artist) }
+        } else {
+            [ChatMessage(sending: action ?? text, isAction: action != nil, from: account, as: artist)]
         }
         chat.merge(messages)
         for message in messages { deliver(message, in: chat) }
@@ -157,7 +159,7 @@ import SwiftUI
     /// Sends a new message, or tries a failed one again.
     func deliver(_ message: ChatMessage, in chat: Chat) {
         chat.setDelivery(.sending, of: message.id)
-        // One at a time, or a text would overtake the photo before it.
+        // One at a time, or a text would overtake the file before it.
         let previous = chat.sends.last?.task
         let task = Task {
             let time = BackgroundTime()
@@ -170,7 +172,15 @@ import SwiftUI
             guard !Task.isCancelled else { return }
             do {
                 if let photo = message.photo?.source {
-                    try await chat.setUploaded(upload(photo, with: message, to: chat), of: message.id)
+                    let type = photo.pathExtension
+                    let uploaded: ChatMessage.Photo = try await upload(
+                        photo, name: "photo.\(type)", type: "image/\(type == "jpg" ? "jpeg" : type)", with: message, to: chat)
+                    chat.setUploaded(uploaded, of: message.id)
+                } else if let audio = message.audio, let file = audio.file.map(UploadFiles.url) {
+                    let uploaded: ChatMessage.Audio = try await upload(
+                        file, name: audio.originalFilename, type: "audio/mpeg", with: message, to: chat)
+                    chat.setUploaded(uploaded, of: message.id)
+                    try? FileManager.default.removeItem(at: file)
                 } else {
                     try await post(message, to: chat)
                 }
@@ -204,12 +214,14 @@ import SwiftUI
         _ = try await api.post("chat/channels/\(chat.slug)/messages/", body)
     }
 
-    private func upload(_ photo: URL, with message: ChatMessage, to chat: Chat) async throws -> ChatMessage.Photo {
+    private func upload<Reply: Decodable>(
+        _ file: URL, name: String, type: String, with message: ChatMessage, to chat: Chat
+    ) async throws -> Reply {
         let fields = [
             "channel_slug": chat.slug, "id": message.id, "message": message.text,
             "as_user": "\(message.asArtist != true)", "as_artist": "\(message.asArtist == true)",
         ]
-        return try await API.decode(api.upload("uploads/chat/", fields: fields, photo: photo) { part in
+        return try await API.decode(api.upload("uploads/chat/", fields: fields, file: file, name: name, type: type) { part in
             Task { @MainActor in
                 if message.id == chat.sends.first?.id { chat.uploadProgress[message.id] = part }
             }

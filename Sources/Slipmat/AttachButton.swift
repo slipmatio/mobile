@@ -9,15 +9,20 @@ import SwiftUI
 /// Gives the file of a photo that the user chose.
 typealias PhotoLoader = @Sendable () async throws -> ChatMessage.Photo
 
-/// Lets the user choose photos from the library, or take one with the camera.
+/// Gives the MP3 file that the user chose.
+typealias AudioLoader = @Sendable () async throws -> ChatMessage.Audio
+
+/// Lets the user choose photos from the library, take one with the camera, or choose an MP3 file.
 struct AttachButton: View {
     /// How many more photos fit in the draft.
     let limit: Int
     /// Shows the photo library.
     @Binding var isChoosing: Bool
     let attach: ([PhotoLoader]) -> Void
+    let attachAudio: (@escaping AudioLoader) -> Void
     #if !os(Android)
     @State private var chosen: [PhotosPickerItem] = []
+    @State private var isChoosingAudio = false
     #endif
     #if os(iOS)
     @State private var isTaking = false
@@ -26,8 +31,7 @@ struct AttachButton: View {
 
     var body: some View {
         button
-            .disabled(limit <= 0)
-            .accessibilityLabel("Add a photo")
+            .accessibilityLabel("Add a photo or an MP3 file")
             #if os(Android)
             .onChange(of: isChoosing) {
                 guard isChoosing else { return }
@@ -52,6 +56,9 @@ struct AttachButton: View {
                 })
                 chosen = []
             }
+            .fileImporter(isPresented: $isChoosingAudio, allowedContentTypes: [.mp3]) { result in
+                if case .success(let url) = result { attachAudio { try await AudioFiles.audio(from: url) } }
+            }
             #endif
             #if os(iOS)
             .fullScreenCover(isPresented: $isTaking) {
@@ -67,41 +74,45 @@ struct AttachButton: View {
             #endif
     }
 
-    @ViewBuilder private var button: some View {
-        if hasCamera {
-            Menu {
-                Button {
-                    isChoosing = true
-                } label: {
-                    SymbolLabel("Photo library", symbol: "photo.on.rectangle")
-                }
+    private var button: some View {
+        Menu {
+            Button {
+                isChoosing = true
+            } label: {
+                SymbolLabel("Photo library", symbol: "photo.on.rectangle")
+            }
+            .disabled(limit <= 0)
+            if hasCamera {
                 Button {
                     takePhoto()
                 } label: {
                     SymbolLabel("Camera", symbol: "camera")
                 }
-            } label: {
-                label
+                .disabled(limit <= 0)
             }
-            .buttonStyle(.plain)
-            #if os(Android)
-            .composeModifier { MenuStyleModifier(hex: Theme.panelHex) }
-            #endif
-        } else {
             Button {
-                isChoosing = true
+                chooseAudio()
             } label: {
-                label
+                SymbolLabel("MP3 file", symbol: "music.note")
             }
-            .buttonStyle(.plain)
+        } label: {
+            Symbol("plus", size: 18)
+                .foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .glassCircle()
         }
+        .buttonStyle(.plain)
+        #if os(Android)
+        .composeModifier { MenuStyleModifier(hex: Theme.panelHex) }
+        #endif
     }
 
-    private var label: some View {
-        Symbol("plus", size: 18)
-            .foregroundStyle(.white.opacity(limit > 0 ? 1 : 0.35))
-            .frame(width: 42, height: 42)
-            .glassCircle()
+    private func chooseAudio() {
+        #if os(Android)
+        AndroidFiles.pickAudio { uri in attachAudio { try await AudioFiles.audio(from: uri) } }
+        #else
+        isChoosingAudio = true
+        #endif
     }
 
     private var hasCamera: Bool {

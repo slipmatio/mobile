@@ -10,6 +10,7 @@ struct ChatRecord: Equatable {
     var artist: ChatArtist?
     var isMuted = false
     var draft = ""
+    var draftAudio: ChatMessage.Audio?
     var hasHistory = false
     var gapID: String?
     var readState: ReadState?
@@ -123,6 +124,10 @@ final class Store: @unchecked Sendable {
             },
             // JSON, because only the app reads it, and always as a whole.
             { db in try db.exec(sql: "ALTER TABLE messages ADD COLUMN details TEXT") },
+            { db in
+                try db.exec(sql: "ALTER TABLE messages ADD COLUMN audio TEXT")
+                try db.exec(sql: "ALTER TABLE chats ADD COLUMN draft_audio TEXT")
+            },
         ])
         return db
     }
@@ -210,7 +215,7 @@ extension Store {
     func clear() {
         write { db in
             for table in ["account", "memberships", "pins", "chats"] { try db.exec(sql: "DELETE FROM \(table)") }
-            for folder in [PhotoFiles.folder, CatalogStore.folder] { try? FileManager.default.removeItem(at: folder) }
+            for folder in [UploadFiles.folder, CatalogStore.folder] { try? FileManager.default.removeItem(at: folder) }
         }
     }
 }
@@ -234,7 +239,7 @@ extension Store {
                 sql: """
                     UPDATE chats SET name = ?, photo_url = ?, artist_slug = ?, artist_name = ?, is_muted = ?, draft = ?,
                     has_history = ?, gap_id = ?, membership_id = ?, read_at = ?, unread_count = ?, mention_count = ?,
-                    first_unread_id = ?
+                    first_unread_id = ?, draft_audio = ?
                     WHERE slug = ?
                     """,
                 parameters: [
@@ -243,7 +248,7 @@ extension Store {
                     .long(chat.hasHistory ? 1 : 0), SQLValue(chat.gapID),
                     SQLValue(state?.membershipId), SQLValue(state?.readAt.timeIntervalSinceReferenceDate),
                     SQLValue(state?.unreadCount), SQLValue(state?.mentionCount), SQLValue(state?.firstUnreadId),
-                    .text(chat.slug),
+                    try SQLValue(json: chat.draftAudio), .text(chat.slug),
                 ])
         }
     }
@@ -278,7 +283,7 @@ extension Store {
         } ?? []
     }
 
-    /// Call this only when the app starts, because it deletes the files of photos that nothing in the database needs.
+    /// Call this only when the app starts, because it deletes the files that nothing in the database needs.
     func chats() async -> [(ChatRecord, [ChatMessage], draftPhotos: [ChatMessage.Photo])] {
         await read { db in
             let messages = try Self.messages(in: db)
@@ -287,14 +292,9 @@ extension Store {
                 draftPhotos[row[0].textValue!, default: []].append(
                     ChatMessage.Photo(width: row[2].int, height: row[3].int, file: row[1].textValue))
             }
-            let needed = messages.values.joined().compactMap(\.photo?.file) + draftPhotos.values.joined().compactMap(\.file)
-            for file in (try? FileManager.default.contentsOfDirectory(atPath: PhotoFiles.folder.path)) ?? []
-            where !needed.contains(file) {
-                try? FileManager.default.removeItem(at: PhotoFiles.url(file))
-            }
-            return try db.selectAll(sql: """
+            let chats = try db.selectAll(sql: """
                 SELECT slug, person_pid, name, photo_url, is_muted, draft, has_history, gap_id,
-                membership_id, read_at, unread_count, mention_count, first_unread_id, artist_slug, artist_name
+                membership_id, read_at, unread_count, mention_count, first_unread_id, artist_slug, artist_name, draft_audio
                 FROM chats
                 """).map { row in
                     let slug = row[0].textValue!
@@ -306,10 +306,18 @@ extension Store {
                     let artist = row[13].textValue.map { ChatArtist(slug: $0, name: row[14].textValue!) }
                     let chat = ChatRecord(
                         slug: slug, personPID: row[1].textValue, name: row[2].textValue!, photoURL: row[3].url,
-                        artist: artist, isMuted: row[4].int == 1, draft: row[5].textValue!, hasHistory: row[6].int == 1,
-                        gapID: row[7].textValue, readState: state)
-                    return (chat, messages[slug] ?? [], draftPhotos[slug] ?? [])
+                        artist: artist, isMuted: row[4].int == 1, draft: row[5].textValue!, draftAudio: row[15].json(),
+                        hasHistory: row[6].int == 1, gapID: row[7].textValue, readState: state)
+                    return (chat, messages[slug] ?? [], draftPhotos: draftPhotos[slug] ?? [])
                 }
+            let sent = messages.values.joined().flatMap { [$0.photo?.file, $0.audio?.file] }
+            let drafts = draftPhotos.values.joined().map(\.file) + chats.map { $0.0.draftAudio?.file }
+            let needed = Set((sent + drafts).compactMap { $0 })
+            for file in (try? FileManager.default.contentsOfDirectory(atPath: UploadFiles.folder.path)) ?? []
+            where !needed.contains(file) {
+                try? FileManager.default.removeItem(at: UploadFiles.url(file))
+            }
+            return chats
         } ?? []
     }
 }
@@ -345,7 +353,7 @@ extension Store {
             SQLValue(message.post?.kind), SQLValue(message.post?.title), SQLValue(message.post?.lang),
             SQLValue(message.post?.lines), SQLValue(failure), SQLValue(message.photo?.thumbnailUrl),
             SQLValue(message.photo?.file), SQLValue(message.asArtist.map { $0 ? 1 : 0 }),
-            SQLValue(try message.details.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }),
+            try SQLValue(json: message.details), try SQLValue(json: message.audio),
         ])
         for pid in message.mentions { try db.insert("mentions", [id, .text(pid)]) }
         for (pid, reaction) in message.reactions ?? [:] { try db.insert("reactions", [id, .text(pid), .text(reaction)]) }
@@ -400,7 +408,7 @@ extension Store {
         for row in try db.selectAll(sql: """
             SELECT id, slug, type, pid, nick, content, created_at, last_modified_at, event_type,
             photo_url, photo_width, photo_height, post_kind, post_title, post_lang, post_lines, failure,
-            photo_thumbnail_url, photo_file, as_artist, details
+            photo_thumbnail_url, photo_file, as_artist, details, audio
             FROM messages ORDER BY slug, created_at, id
             """) {
             let id = row[0].textValue!
@@ -416,9 +424,7 @@ extension Store {
                 },
                 cards: cards[id] ?? [], reactions: reactions[id] ?? [:],
                 delivery: row[16].textValue.map { .failed($0) }, asArtist: row[19].int.map { $0 == 1 },
-                details: row[20].textValue.flatMap {
-                    try? JSONDecoder().decode(ChatMessage.Details.self, from: Data($0.utf8))
-                }))
+                details: row[20].json(), audio: row[21].json()))
         }
         return messages
     }
@@ -432,6 +438,14 @@ private extension SQLContext {
 }
 
 private extension SQLValue {
+    init(json value: (some Encodable)?) throws {
+        self.init(try value.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) })
+    }
+
+    func json<Value: Decodable>() -> Value? {
+        textValue.flatMap { try? JSONDecoder().decode(Value.self, from: Data($0.utf8)) }
+    }
+
     var int: Int? { longValue.map { Int($0) } }
     var url: URL? { textValue.flatMap { URL(string: $0) } }
     /// The reference date keeps the value exact, and the app compares times to the microsecond.

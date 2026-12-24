@@ -129,7 +129,7 @@ import SwiftUI
     }
 
     // Not on the main thread, because it can take a moment.
-    @concurrent private static func activateAudio() async throws {
+    @concurrent static func activateAudio() async throws {
         let audio = AVAudioSession.sharedInstance()
         try audio.setCategory(.playback)
         try audio.setActive(true)

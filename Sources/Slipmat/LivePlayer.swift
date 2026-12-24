@@ -62,6 +62,7 @@ import SkipFuse
     }
 
     func start(_ event: Event) {
+        AudioPlayer.shared.stop()
         state = .loading
         record = PlaybackReport()
         load(event)

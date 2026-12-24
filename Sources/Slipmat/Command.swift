@@ -111,7 +111,7 @@ extension ChatSession {
 
     /// The commands to choose from while the user types one. When only the arguments are missing, this is that command.
     func commandMatches(in chat: Chat, caret: Int) -> [Command] {
-        guard chat.draftPhotos.isEmpty, caret > 0, let typed = TypedCommand(in: chat.draft), typed.arguments.isEmpty
+        guard !chat.hasDraftFiles, caret > 0, let typed = TypedCommand(in: chat.draft), typed.arguments.isEmpty
         else { return [] }
         let commands = Command.available(in: chat, isAdmin: isAdmin(of: chat))
         if caret > typed.length { return commands.filter { $0 == typed.command } }

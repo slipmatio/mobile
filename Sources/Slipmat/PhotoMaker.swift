@@ -4,12 +4,18 @@ import ImageIO
 import UniformTypeIdentifiers
 #endif
 
-/// The files of the photos that this device sends. Their messages show them, so that the app does not load its own
-/// photos. The store deletes the files that no message or draft needs.
-enum PhotoFiles {
+/// The photos and MP3 files that this device sends. A message shows the file of its photo, so that the app does not load
+/// its own photos. The store deletes the files that no message or draft needs.
+enum UploadFiles {
     static let folder = URL.applicationSupportDirectory.appending(path: "photos")
 
     static func url(_ name: String) -> URL { folder.appending(path: name) }
+
+    static func new(_ type: String) throws -> (name: String, url: URL) {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = "\(UUID().uuidString).\(type)"
+        return (name, url(name))
+    }
 }
 
 /// Makes the files to send: JPEG, because not every browser shows HEIC, and without metadata, because it can tell where
@@ -23,17 +29,11 @@ actor PhotoMaker {
     private static let unreadable = Failure(errorDescription: "Could not open the photo.")
     private static let tooLarge = Failure(errorDescription: "A photo can be up to 50 MB.")
 
-    private func newFile(_ type: String) throws -> (name: String, url: URL) {
-        try FileManager.default.createDirectory(at: PhotoFiles.folder, withIntermediateDirectories: true)
-        let name = "\(UUID().uuidString).\(type)"
-        return (name, PhotoFiles.url(name))
-    }
-
     #if os(Android)
     /// Takes the content URI of a photo.
     func photo(from uri: String) throws -> ChatMessage.Photo {
         let isGIF = AndroidPhotos.isGIF(uri)
-        let file = try newFile(isGIF ? "gif" : "jpg")
+        let file = try UploadFiles.new(isGIF ? "gif" : "jpg")
         let size = isGIF
             ? AndroidPhotos.copy(uri, to: file.url.path, maxBytes: Self.maxBytes)
             : AndroidPhotos.writeJPEG(uri, to: file.url.path, maxPixels: Self.maxPixels)
@@ -52,11 +52,11 @@ actor PhotoMaker {
         }
         if CGImageSourceGetType(source) as String? == UTType.gif.identifier {
             guard data.count <= Self.maxBytes else { throw Self.tooLarge }
-            let file = try newFile("gif")
+            let file = try UploadFiles.new("gif")
             try data.write(to: file.url)
             return ChatMessage.Photo(width: image.width, height: image.height, file: file.name)
         }
-        let file = try newFile("jpg")
+        let file = try UploadFiles.new("jpg")
         guard let target = CGImageDestinationCreateWithURL(file.url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
         else { throw Self.unreadable }
         CGImageDestinationAddImage(

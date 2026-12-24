@@ -7,11 +7,23 @@ struct ChatMessage: Identifiable, Equatable {
         var thumbnailUrl: String?
         let width: Int?
         let height: Int?
-        /// The name of the file in `PhotoFiles`, if this device sent the photo.
+        /// The name of the file in `UploadFiles`, if this device sent the photo.
         var file: String?
 
         /// Where the app gets the photo.
-        var source: URL? { file.map(PhotoFiles.url) ?? URL(web: url) }
+        var source: URL? { file.map(UploadFiles.url) ?? URL(web: url) }
+    }
+
+    /// An MP3 file.
+    struct Audio: Codable, Equatable {
+        /// `nil` until Slipmat has the file.
+        var url: String?
+        let originalFilename: String
+        /// In bytes.
+        let fileSize: Int
+        var durationSeconds: Double?
+        /// The name of the file in `UploadFiles`, until Slipmat has it.
+        var file: String?
     }
 
     /// What only event notices and the messages of ElvisBot have.
@@ -73,6 +85,7 @@ struct ChatMessage: Identifiable, Equatable {
     /// `nil` if the server did not send it. Then only the type can tell it.
     var asArtist: Bool?
     var details: Details?
+    var audio: Audio?
 
     var isSystem: Bool { type == "SYSTEM" }
     /// A "/me" message, such as "Uninen waves".
@@ -94,6 +107,12 @@ struct ChatMessage: Identifiable, Equatable {
         if type == "MARKDOWN", let match = line.wholeMatch(of: /\[(.+?)\] ?(.*)/) {
             return match.2.isEmpty ? match.1.prefix(1).uppercased() + match.1.dropFirst() : String(match.2)
         }
+        if let audio, line.isEmpty { return audio.originalFilename }
+        // The list of chats has no `audio`, only the link to the file at the end of the text.
+        if audio == nil, let link = runs.last, let url = link.url, url.pathExtension == "mp3",
+           !url.absoluteString.hasSuffix(link.text), line.count > link.text.count, line.hasSuffix(link.text) {
+            line = line.dropLast(link.text.count).trimmingCharacters(in: .whitespaces)
+        }
         if let photo, line.isEmpty || line == photo.url { return "Photo" }
         for card in cards { if let url = card.url { line = line.replacing(url.absoluteString, with: card.caption) } }
         return isAction ? "\(nick) \(line)" : line
@@ -107,7 +126,10 @@ struct ChatMessage: Identifiable, Equatable {
 extension ChatMessage {
     /// A message that this device sends. The server keeps the ID, so a retry cannot post the message twice.
     /// - Parameter artist: The artist who speaks, or `nil` if it is the user.
-    init(sending text: String, isAction: Bool = false, photo: Photo? = nil, from account: Account, as artist: ChatArtist?) {
+    init(
+        sending text: String, isAction: Bool = false, photo: Photo? = nil, audio: Audio? = nil, from account: Account,
+        as artist: ChatArtist?
+    ) {
         id = Self.newID()
         type = isAction ? "ACTION" : artist == nil ? nil : "ARTIST"
         pid = account.pid
@@ -117,6 +139,7 @@ extension ChatMessage {
         createdAt = .now
         lastModifiedAt = nil
         self.photo = photo
+        self.audio = audio
         delivery = .sending
     }
 
@@ -140,6 +163,7 @@ extension ChatMessage: Decodable {
         let mentions: Set<String>?
         let imagePreviews: [Photo]?
         let markdownPost: MarkdownPost?
+        let audio: Audio?
     }
 
     init(from decoder: Decoder) throws {
@@ -148,18 +172,28 @@ extension ChatMessage: Decodable {
         type = try values.decodeIfPresent(String.self, forKey: .type)
         pid = try values.decode(String.self, forKey: .pid)
         nick = try values.decode(String.self, forKey: .nick)
-        content = try values.decode(String.self, forKey: .content)
+        let meta = try values.decodeIfPresent(Meta.self, forKey: .meta)
+        audio = meta?.audio
+        let content = try values.decode(String.self, forKey: .content)
+        if audio != nil, let link = content.ranges(of: "<a ").last {
+            // Slipmat adds a link to the file, for apps that do not know `audio`.
+            self.content = content[..<link.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            self.content = content
+        }
         createdAt = try values.decode(Date.self, forKey: .createdAt)
         lastModifiedAt = try values.decodeIfPresent(Date.self, forKey: .lastModifiedAt)
         isHidden = try values.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
         asArtist = try values.decodeIfPresent(Bool.self, forKey: .asArtist)
         reactions = try values.decodeIfPresent([String: String].self, forKey: .reactions)
-        let meta = try values.decodeIfPresent(Meta.self, forKey: .meta)
         eventType = meta?.eventType
         mentions = meta?.mentions ?? []
-        photo = meta?.imagePreviews?.first
         post = meta?.markdownPost
-        cards = try values.decodeIfPresent(LinkPreviews.self, forKey: .meta)?.cards ?? []
+        // A link in the text of an audio message can have previews too, but the message shows only its file.
+        if audio == nil {
+            photo = meta?.imagePreviews?.first
+            cards = try values.decodeIfPresent(LinkPreviews.self, forKey: .meta)?.cards ?? []
+        }
         // Details of an unknown shape must not lose the message, which always has a text.
         let details = try? values.decodeIfPresent(Details.self, forKey: .meta)
         self.details = details == Details() ? nil : details

@@ -61,24 +61,26 @@ struct API: Sendable {
         return try await send(request)
     }
 
-    /// Sends a photo with the fields of a form. `onProgress` gets the part that is sent, from 0 to 1.
+    /// Sends a file with the fields of a form. `onProgress` gets the part that is sent, from 0 to 1.
     func upload(
-        _ path: String, fields: [String: String], photo: URL, onProgress: @escaping @Sendable (Double) -> Void
+        _ path: String, fields: [String: String], file: URL, name: String, type: String,
+        onProgress: @escaping @Sendable (Double) -> Void
     ) async throws -> Data {
         let boundary = UUID().uuidString
         var body = Data()
         for (name, value) in fields {
             body += Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8)
         }
-        let type = photo.pathExtension
+        // Browsers write %22 for a quote, but Slipmat would show that in the name.
+        let name = name.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
         body += Data("""
             --\(boundary)\r
-            Content-Disposition: form-data; name="file"; filename="photo.\(type)"\r
-            Content-Type: image/\(type == "jpg" ? "jpeg" : type)\r
+            Content-Disposition: form-data; name="file"; filename="\(name)"\r
+            Content-Type: \(type)\r
             \r
 
             """.utf8)
-        body += try Data(contentsOf: photo)
+        body += try Data(contentsOf: file)
         body += Data("\r\n--\(boundary)--\r\n".utf8)
         var request = request(path)
         request.httpMethod = "POST"
@@ -150,8 +152,8 @@ struct API: Sendable {
 
     private func send(_ request: URLRequest, upload: (body: Data, progress: UploadProgress)? = nil) async throws -> Data {
         var request = request
-        // Slipmat stores a photo before it answers.
-        request.timeoutInterval = upload == nil ? 15 : 60
+        // Slipmat stores the file before it answers.
+        request.timeoutInterval = upload == nil ? 15 : 180
         let call = "\(request.httpMethod!) \(request.url!.path)"
         let start = Date.now
         let data: Data

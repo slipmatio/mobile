@@ -41,9 +41,10 @@ struct MessageBubble: View {
                     if !runs.isEmpty || message.isAction { textBody(runs) }
                     if hasCards {
                         MessageCards(
-                            message: message, links: linkCards, isOwn: row.isOwn, width: mediaWidth,
+                            message: message, chat: chat, links: linkCards, isOwn: row.isOwn, width: mediaWidth,
                             stamp: hasReactions ? nil : stamp, isBelowText: hasName || !runs.isEmpty,
-                            hasSmallCovers: linkCards.count > 1, openProfile: openProfile, openPost: openPost)
+                            hasSmallCovers: linkCards.count > 1, showsPlayer: true, openProfile: openProfile,
+                            openPost: openPost)
                             .padding(.top, hasName && photo == nil && runs.isEmpty && startsWithPicture ? 7 : 0)
                     }
                     if hasReactions {
@@ -81,7 +82,7 @@ struct MessageBubble: View {
 
     private var hasReactions: Bool { message.reactions?.isEmpty == false }
 
-    private var hasCards: Bool { message.post != nil || !linkCards.isEmpty }
+    private var hasCards: Bool { message.audio != nil || message.post != nil || !linkCards.isEmpty }
 
     /// Whether the first card fills its whole width, and does not only have an icon.
     private var startsWithPicture: Bool {

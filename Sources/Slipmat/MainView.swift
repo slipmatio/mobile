@@ -87,6 +87,7 @@ struct MainView: View {
             openTapped()
         }
         .onChange(of: openChatSlug, initial: true) { push.openChatSlug = openChatSlug }
+        .onChange(of: audibleChatSlug) { AudioPlayer.shared.stop() }
         .onChange(of: chats.readTimes, initial: true) { push.removeRead(chats.readTimes) }
         // The saved chats can be older than the last notification, which has set the badge.
         .onChange(of: chats.isConnected ? chats.badgeCount : nil) {
@@ -110,6 +111,13 @@ struct MainView: View {
         if scenePhase != .background, chats.live.isPageOpen { return chats.live.chat?.slug }
         guard scenePhase != .background, tab == .chat, case .chat(let chat) = chatPath.last else { return nil }
         return chat.slug
+    }
+
+    /// The chat whose audio messages can play. A profile above the chat does not stop them.
+    private var audibleChatSlug: String? {
+        guard scenePhase != .background, tab == .chat, !chats.live.isPageOpen else { return nil }
+        let screen = chatPath.last { if case .chat = $0 { true } else { false } }
+        return screen?.chat?.slug
     }
 
     /// Opens what the user tapped. A chat can take a moment to load after the app starts.
