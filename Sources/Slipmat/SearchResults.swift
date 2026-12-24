@@ -42,16 +42,22 @@ struct SearchResults: View {
 
     var body: some View {
         let rows = rows
-        List {
-            ForEach(rows) { row in
-                ZStack(alignment: .leading) { view(of: row) }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .prefetchesCovers(after: row, in: rows, artwork: \.artwork)
-                    .requestRow(trailing: 12)
+        ScrollViewReader { proxy in
+            List {
+                ForEach(rows) { row in
+                    ZStack(alignment: .leading) { view(of: row) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .prefetchesCovers(after: row, in: rows, artwork: \.artwork)
+                        .requestRow(trailing: 12)
+                }
+            }
+            .requestList()
+            .scrollDismissesKeyboard(.immediately)
+            // The list keeps the first visible row in place, and better results can come in above it.
+            .onChange(of: found) {
+                if let best = rows.first { proxy.scrollTo(best.id, anchor: .top) }
             }
         }
-        .requestList()
-        .scrollDismissesKeyboard(.immediately)
         .task(id: query) {
             ArtworkPrefetch.drop()
             guard let results = await room.catalog?.search(query), !Task.isCancelled else {
@@ -59,7 +65,8 @@ struct SearchResults: View {
                 return
             }
             (artists, songs) = results
-            showsAllArtists = false
+            // This also runs when the user comes back from an artist.
+            if found != query { showsAllArtists = false }
             found = query
         }
         .task(id: query) { await searchSpotify() }
@@ -71,13 +78,11 @@ struct SearchResults: View {
         if artists.count > shown.count { rows.append(.allArtists(artists.count)) }
         rows += songs.map(Row.song)
         let more = newFromSpotify
-        if !more.isEmpty {
-            rows += [.heading("More on Spotify")] + more.map(Row.song)
-        } else if isAskingSpotify {
-            rows.append(.waiting)
-        }
-        // Until then, the row would be alone on the screen for a moment.
-        if found != nil { rows.append(.typed(Song(RequestTarget(kind: .freeform, title: query)))) }
+        if !more.isEmpty { rows += [.heading("More on Spotify")] + more.map(Row.song) }
+        // Before the first results, the rows below would be alone on the screen for a moment.
+        guard found != nil else { return rows }
+        if more.isEmpty, isAskingSpotify { rows.append(.waiting) }
+        rows.append(.typed(Song(RequestTarget(kind: .freeform, title: query))))
         return rows
     }
 
