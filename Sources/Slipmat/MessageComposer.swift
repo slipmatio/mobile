@@ -8,6 +8,8 @@ struct MessageComposer: View {
     let openPhoto: (URL) -> Void
     /// `nil` if the chat has no menu.
     var openMenu: (() -> Void)?
+    /// Whether the return key of the keyboard sends the message.
+    var sendsOnReturn = false
     @State private var problem: String?
     /// What a command has done. It goes away by itself.
     @State private var confirmation: String?
@@ -94,7 +96,8 @@ struct MessageComposer: View {
             HStack(alignment: .bottom, spacing: 0) {
                 ComposerField(
                     text: $chat.draft, caret: $caret, highlights: chats.mentionRanges(in: chat) + commandRange,
-                    prompt: prompt, inset: canPostAsArtist ? 46 : 16, pastePhotos: attach)
+                    prompt: prompt, inset: canPostAsArtist ? 46 : 16, pastePhotos: attach,
+                    submit: sendsOnReturn ? { if canSend, !isRunning { send() } } : nil)
                 Button(action: send) {
                     sendSymbol
                         .frame(width: 34, height: 34)

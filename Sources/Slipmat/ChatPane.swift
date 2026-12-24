@@ -28,12 +28,14 @@ struct ChatPane: View {
         // The keyboard must make the list smaller, or it covers the newest messages.
         VStack(spacing: 0) {
             messages
+                .closesKeyboardOnTap()
                 .overlay(alignment: .bottom) { completions.padding(.top, topInset) }
             composer
         }
         #else
         // For the reason of the stack, see "the keyboard closes when a list gets its first row" in `learnings.md`.
         ZStack { messages }
+            .closesKeyboardOnTap()
             .overlay(alignment: .bottom) { completions.padding(.top, topInset) }
             .chatBar { composer }
         #endif
@@ -47,7 +49,7 @@ struct ChatPane: View {
             }
             MessageComposer(
                 chat: chat, caret: $caret, open: open, openPhoto: { photo = PhotoItem(url: $0) },
-                openMenu: isLive ? { open(.eventMenu) } : nil)
+                openMenu: isLive ? { open(.eventMenu) } : nil, sendsOnReturn: isLive)
         }
         .onChange(of: chat.draft) {
             if isLive { chats.live.heartbeat.markActivity() }
@@ -93,7 +95,7 @@ struct ChatPane: View {
     private func load() async {
         problem = nil
         do {
-            try await chats.open(chat)
+            try await chats.open(chat, withUnread: !isLive)
         } catch {
             problem = error.localizedDescription
         }

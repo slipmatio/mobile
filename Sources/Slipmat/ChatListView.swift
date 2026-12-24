@@ -169,7 +169,9 @@ struct ChatListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
         .animation(.default, value: found.map(\.slug))
+        .closesKeyboardOnTap()
         .searchable(text: $search, placement: .alwaysVisible, prompt: "Search")
         .overlay {
             if chats.loadCount == 0 {

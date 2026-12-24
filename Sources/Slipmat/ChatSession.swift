@@ -38,7 +38,7 @@ import SwiftUI
         didSet {
             guard !isInBackground, oldValue else { return }
             live.heartbeat.markActivity()
-            for chat in allChats where chat.readTarget != nil { saveReadSoon(chat) }
+            allChats.forEach(saveReadSoon)
         }
     }
     /// `nil` while the app is not connected.
@@ -216,11 +216,12 @@ import SwiftUI
         })
     }
 
-    /// Loads the newest messages, with all the unread ones, and the people of a chat that the user opens.
-    func open(_ chat: Chat) async throws {
+    /// Loads the newest messages and the people of a chat that the user opens.
+    /// - Parameter withUnread: Whether to load all the unread messages, for a list that opens at the first of them.
+    func open(_ chat: Chat, withUnread: Bool) async throws {
         async let room: Void = loadRoom(of: chat)
         var page = try await history(of: chat, before: nil)
-        if page.olderCursor != nil, let id = chat.readState?.firstUnreadId,
+        if withUnread, page.olderCursor != nil, let id = chat.readState?.firstUnreadId,
            !page.messages.contains(where: { $0.id == id }) {
             // With older messages above it, or the list loads them while it opens and loses its place.
             page = try await history(of: chat, before: id)
@@ -358,13 +359,21 @@ import SwiftUI
         saveReadSoon(chat)
     }
 
+    /// Call this when the list of messages comes to its end or leaves it.
+    func setAtEnd(_ isAtEnd: Bool, of chat: Chat) {
+        chat.isAtEnd = isAtEnd
+        saveReadSoon(chat)
+    }
+
     private func saveReadSoon(_ chat: Chat) {
-        guard chat.savingRead == nil, !isInBackground else { return }
+        guard chat.savingRead == nil, !isInBackground, chat.readTarget != nil else { return }
         chat.savingRead = Task {
             // Messages come on screen in bursts, and one request covers a burst.
             try? await Task.sleep(for: .milliseconds(300))
-            chat.savingRead = nil
             await saveRead(chat)
+            chat.savingRead = nil
+            // More messages can have come on screen during the request.
+            saveReadSoon(chat)
         }
     }
 
@@ -373,6 +382,8 @@ import SwiftUI
             let position: ReadPosition
         }
         guard let target = chat.readTarget, let state = chat.readState else { return }
+        // Without an answer, the count of Slipmat comes back with the next connection, and an open chat saves again.
+        chat.setRead(until: target.createdAt, by: account.pid)
         do {
             let reply: Reply = try await API.decode(api.patch(
                 "chat/channels/\(chat.slug)/membership/",
@@ -384,12 +395,12 @@ import SwiftUI
     }
 
     private func apply(_ position: ReadPosition, to chat: Chat) async throws {
-        guard let state = chat.readState, state.membershipId == position.membershipId, state.readAt <= position.readAt
+        guard let state = chat.readState, state.membershipId == position.membershipId, state.readAt < position.readAt
         else { return }
-        if let last = chat.messages.last, last.createdAt > position.readAt {
-            try await loadRoom(of: chat)
+        if chat.isComplete(after: position.readAt) {
+            chat.setRead(until: position.readAt, by: account.pid)
         } else {
-            chat.apply(ReadState(membershipId: position.membershipId, readAt: position.readAt))
+            try await loadRoom(of: chat)
         }
     }
 
@@ -603,7 +614,11 @@ import SwiftUI
                 try await loadRoom(of: chat)
             }
         } else if isNew, !message.isSystem, message.pid != account.pid {
-            chat.countUnread(message)
+            if chat.isAtEnd, !isInBackground {
+                saveReadSoon(chat)
+            } else {
+                chat.countUnread(message)
+            }
         }
         if chat.hasHistory { await learnProfiles(of: [message]) }
     }

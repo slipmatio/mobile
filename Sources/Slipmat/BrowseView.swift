@@ -18,6 +18,7 @@ struct BrowseView: View {
                     .background(Theme.background)
             }
         }
+        .closesKeyboardOnTap()
         .requestScreen()
         .navigationTitle("Requests")
         .toolbar {

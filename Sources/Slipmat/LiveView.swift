@@ -113,7 +113,9 @@ struct LiveView: View {
                 VStack(spacing: 0) {
                     if !isWide { titleBar(isWide: false) }
                 }
+                .closesKeyboardOnTap()
                 stage(insets, isWide: isWide)
+                    .closesKeyboardOnTap()
                     .frame(height: height)
                     .opacity(hidesStage ? 0 : 1)
                 VStack(spacing: 0) {

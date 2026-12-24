@@ -105,7 +105,7 @@ struct MessageList: View {
                 try? await Task.sleep(for: .milliseconds(200))
                 if !Task.isCancelled { isInsetChanging = false }
             }
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)
             .softEdges()
             .overlay(alignment: .bottomTrailing) {
                 if !isAtEnd { endButton { scrollToEnd(proxy) } }
@@ -115,6 +115,9 @@ struct MessageList: View {
                 if isLive { chats.live.heartbeat.markActivity() }
             }
             .onAppear { scrollToStart(proxy) }
+            .onAppear { reportEnd() }
+            .onDisappear { chats.setAtEnd(false, of: chat) }
+            .onChange(of: showsEnd) { reportEnd() }
             #if !os(Android)
             .task(id: holdsUnread) {
                 // The first scroll knows only the estimated heights of the rows, and lands beside the line. Do not
@@ -144,6 +147,16 @@ struct MessageList: View {
             try await chats.toggle(reaction, on: message, in: chat)
         }
     }
+
+    /// The user sees the newest message, and the list does not go to an unread one next. See `goToUnread`.
+    private var showsEnd: Bool {
+        // The live page can cover a chat of the Chat tab.
+        guard isAtEnd, !holdsUnread, isLive || !chats.live.isPageOpen else { return false }
+        guard !isLive, let id = chat.readState?.firstUnreadId else { return true }
+        return chat.gapID == nil && chat.messages.contains { $0.id == id }
+    }
+
+    private func reportEnd() { chats.setAtEnd(showsEnd, of: chat) }
 
     private var messages: [ChatMessage] { isLive ? chat.allMessages : chat.messages }
 
@@ -180,6 +193,9 @@ struct MessageList: View {
             scrollToStart(proxy)
             return
         }
+        #else
+        // A message that arrives while the list is still can be on screen behind the composer.
+        guard isAtEnd || holdsUnread || isScrolling else { return }
         #endif
         chats.saw(message, in: chat)
     }
@@ -209,6 +225,8 @@ struct MessageList: View {
         holdsUnread = true
         // The messages change at the same time, and must not take the list back to its end.
         isAtEnd = false
+        // At once, because the next update of the view can come after `ChatSession` saves the read position.
+        reportEnd()
         scrollToStart(proxy)
     }
 
@@ -242,6 +260,8 @@ struct MessageList: View {
                 Text("\(chat.unreadCount)")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white)
+                    // The button is not as wide as a long number.
+                    .fixedSize()
                     .padding(.horizontal, 6)
                     .frame(minWidth: 20, minHeight: 20)
                     .background(Theme.accent)

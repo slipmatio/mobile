@@ -15,10 +15,14 @@ struct ComposerField: View {
     /// The space before the text.
     let inset: CGFloat
     let pastePhotos: ([PhotoLoader]) -> Void
+    /// What the return key of the keyboard does. If it is `nil`, the key starts a new line.
+    var submit: (() -> Void)?
 
     #if os(iOS)
     var body: some View {
-        ComposerTextView(text: $text, caret: $caret, highlights: highlights, prompt: prompt, pastePhotos: pastePhotos)
+        ComposerTextView(
+            text: $text, caret: $caret, highlights: highlights, prompt: prompt, pastePhotos: pastePhotos, submit: submit
+        )
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(prompt)
@@ -49,14 +53,14 @@ struct ComposerField: View {
             #if os(Android)
             .textFieldContentPadding(top: 10, leading: inset, bottom: 10, trailing: 0)
             .composeModifier {
-                HighlightModifier(highlights: highlights.flatMap { [$0.lowerBound, $0.upperBound] }, hex: Theme.linkHex) {
-                    caret = $0 < 0 ? nil : $0
-                }
+                FieldModifier(
+                    highlights: highlights.flatMap { [$0.lowerBound, $0.upperBound] }, hex: Theme.linkHex,
+                    submits: submit != nil, onSubmit: { submit?() }, onMove: { caret = $0 < 0 ? nil : $0 })
             }
             #endif
     }
 
-    /// Only moves the caret. `HighlightModifier` reports where it is, because Skip cannot read a `TextSelection`.
+    /// Only moves the caret. `FieldModifier` reports where it is, because Skip cannot read a `TextSelection`.
     private var selection: Binding<TextSelection?> {
         Binding {
             caret.map { offset in
@@ -105,6 +109,7 @@ private struct ComposerTextView: UIViewRepresentable {
     let highlights: [Range<Int>]
     let prompt: String
     let pastePhotos: ([PhotoLoader]) -> Void
+    let submit: (() -> Void)?
 
     private static let font = UIFont.systemFont(ofSize: 17)
     private static let maxHeight = (font.lineHeight * 6).rounded(.up)
@@ -120,6 +125,7 @@ private struct ComposerTextView: UIViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.isScrollEnabled = false
+        view.returnKeyType = submit == nil ? .default : .send
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return view
     }
@@ -167,6 +173,13 @@ private struct ComposerTextView: UIViewRepresentable {
             self.field = field
         }
 
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            // The return key has no event of its own. Text from the clipboard can have line breaks too, but not alone.
+            guard text == "\n", let submit = field.submit else { return true }
+            submit()
+            return false
+        }
+
         func textViewDidChange(_ view: UITextView) { report(view, isEditing: true) }
         func textViewDidChangeSelection(_ view: UITextView) { report(view, isEditing: view.isFirstResponder) }
         func textViewDidBeginEditing(_ view: UITextView) { report(view, isEditing: true) }
@@ -184,23 +197,37 @@ private struct ComposerTextView: UIViewRepresentable {
 #endif
 
 #if SKIP
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 
-/// Colors parts of a text field, and reports the caret, or -1 if there is a selection.
-struct HighlightModifier: ContentModifier {
+/// Colors parts of a text field, and reports the caret, or -1 if there is a selection. It also makes the return key submit
+/// the text: the `onSubmit` of Skip takes the focus from the field.
+struct FieldModifier: ContentModifier {
     /// The start and the end of each part in turn, because Skip cannot bridge an array of ranges.
     let highlights: [Int]
     let hex: Int
+    let submits: Bool
+    let onSubmit: () -> Void
     let onMove: (Int) -> Void
 
     // For the reason, see "passing non-escaping parameter" in `learnings.md`.
-    init(highlights: [Int], hex: Int, onMove: @escaping (Int) -> Void) {
+    init(
+        highlights: [Int], hex: Int, submits: Bool, onSubmit: @escaping () -> Void, onMove: @escaping (Int) -> Void
+    ) {
         self.highlights = highlights
         self.hex = hex
+        self.submits = submits
+        self.onSubmit = onSubmit
         self.onMove = onMove
     }
 
@@ -220,7 +247,15 @@ struct HighlightModifier: ContentModifier {
                         }
                     }
                     return TransformedText(styled.toAnnotatedString(), OffsetMapping.Identity)
-                })
+                },
+                // A hardware keyboard has no action key.
+                modifier: options.modifier.onPreviewKeyEvent { event in
+                    guard submits, event.key == Key.Enter else { return false }
+                    if event.type == KeyEventType.KeyDown { onSubmit() }
+                    return true
+                },
+                keyboardOptions: submits ? options.keyboardOptions.copy(imeAction: ImeAction.Send) : options.keyboardOptions,
+                keyboardActions: submits ? KeyboardActions(onSend: { onSubmit() }) : options.keyboardActions)
         }
     }
 }

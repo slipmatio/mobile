@@ -58,10 +58,13 @@ struct RequestSheet: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 0) {
-                    SongCover(song, size: .hero, side: isWriting ? 96 : coverSide)
-                        .padding(.top, isWriting ? 28 : 44)
-                    details
-                        .padding(.top, 22)
+                    VStack(spacing: 0) {
+                        SongCover(song, size: .hero, side: isWriting ? 96 : coverSide)
+                            .padding(.top, isWriting ? 28 : 44)
+                        details
+                            .padding(.top, 22)
+                    }
+                    .closesKeyboardOnTap()
                     messageBox
                         .padding(.top, 24)
                 }
@@ -70,11 +73,12 @@ struct RequestSheet: View {
                 .frame(maxWidth: .infinity)
                 .animation(.snappy(duration: 0.3), value: isWriting)
             }
+            .scrollDismissesKeyboard(.immediately)
             #if os(iOS)
-            .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
             #endif
             footer
+                .closesKeyboardOnTap()
         }
     }
 

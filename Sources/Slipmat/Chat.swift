@@ -107,6 +107,8 @@ struct DraftPhoto: Identifiable {
 
     /// The messages that have been on screen.
     @ObservationIgnored var seenIDs: Set<String> = []
+    /// The open list is at its newest message, and follows the new ones.
+    @ObservationIgnored var isAtEnd = false
     @ObservationIgnored var savingRead: Task<Void, Never>?
     /// The messages on their way, in the order in which they go out.
     @ObservationIgnored var sends: [(id: String, task: Task<Void, Never>)] = []
@@ -315,11 +317,36 @@ struct DraftPhoto: Identifiable {
         readState = state
     }
 
-    /// The last message that the user has read without a gap. A jump over unread messages leaves them unread.
+    /// Whether no message after this time is missing.
+    func isComplete(after date: Date) -> Bool {
+        guard let first = messages.first, let last = messages.last, last.createdAt > date else { return true }
+        return hasHistory && gapID == nil && (olderCursor == nil || first.createdAt <= date)
+    }
+
+    /// Counts the unread messages again, in the same way as Slipmat. For this, the messages must be complete.
+    /// - Parameter pid: The user, whose own messages are always read.
+    func setRead(until date: Date, by pid: String) {
+        guard let state = readState else { return }
+        let unread = messages.filter { $0.createdAt > date && $0.delivery == nil && !$0.isSystem && $0.pid != pid }
+        readState = ReadState(
+            membershipId: state.membershipId, readAt: date, unreadCount: unread.count,
+            mentionCount: unread.filter { $0.mentions.contains(pid) }.count, firstUnreadId: unread.first?.id)
+    }
+
+    /// The message up to which the user has read, or `nil` if the read state already has it. At the end of the list, that
+    /// is the newest message, also after a jump over unread messages. Elsewhere, the read messages must have no gap.
     var readTarget: ChatMessage? {
-        guard let first = messages.firstIndex(where: { $0.id == readState?.firstUnreadId }) else { return nil }
+        guard hasHistory, gapID == nil, let readState else { return nil }
+        var read = messages[...]
+        if !isAtEnd {
+            let first = messages.firstIndex { message in
+                readState.firstUnreadId.map { $0 == message.id } ?? (message.createdAt > readState.readAt)
+            }
+            guard let first else { return nil }
+            read = messages[first...].prefix { seenIDs.contains($0.id) }
+        }
         // Slipmat does not store an abuse notice, so it cannot be the read position.
-        return messages[first...].prefix { seenIDs.contains($0.id) }
-            .last { $0.delivery == nil && $0.details?.abuseNotice != true }
+        let target = read.last { $0.delivery == nil && $0.details?.abuseNotice != true }
+        return target.flatMap { $0.createdAt > readState.readAt ? $0 : nil }
     }
 }
