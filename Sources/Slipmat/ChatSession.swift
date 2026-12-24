@@ -571,6 +571,12 @@ import SwiftUI
             }
             let update: Update = try API.decode(value.json)
             live.nowPlaying.remove(update.entryId, of: update.eventId)
+        case "poll.updated":
+            struct Update: Decodable {
+                let poll: Poll
+            }
+            let update: Update = try API.decode(value.json)
+            live.polls.receive(update.poll)
         case "chat.drop":
             struct Update: Decodable {
                 let firedAtMs: Double

@@ -24,6 +24,7 @@ import SwiftUI
     let hype = HypeStore()
     let heartbeat = LiveHeartbeat()
     let nowPlaying: NowPlayingStore
+    let polls: PollStore
     let drop = Drop()
     @ObservationIgnored var join: ((_ slug: String) async throws -> Chat)?
     @ObservationIgnored private var chatSlug = ""
@@ -45,6 +46,7 @@ import SwiftUI
     init(api: API) {
         self.api = api
         nowPlaying = NowPlayingStore(api: api)
+        polls = PollStore(api: api)
         player.onChange = { [heartbeat] in heartbeat.beat(reports: true) }
     }
 
@@ -114,6 +116,7 @@ import SwiftUI
         entry?.cancel()
         entry = Task {
             do {
+                let pollRevision = polls.revision
                 let page: EventPage = try await API.decode(api.get(EventPage.path(of: address)))
                 try Task.checkCancellation()
                 if page.needsTicket {
@@ -124,6 +127,7 @@ import SwiftUI
                     heartbeat.interval = page.payload.event.pingInterval
                     heartbeat.idleThreshold = page.payload.event.idleThreshold
                     try await loadStatus(of: page.payload.event.id)
+                    Task { await polls.load(page.payload.event.activePollId, since: pollRevision) }
                     await joinChat()
                 }
             } catch let error as APIError where error.status == 404 {
@@ -185,6 +189,7 @@ import SwiftUI
         hype.follow(id)
         heartbeat.follow(id)
         nowPlaying.follow(id)
+        polls.follow(id)
     }
 }
 
@@ -195,6 +200,7 @@ extension LiveStore {
         hype.subscribe()
         heartbeat.beat()
         Task { await nowPlaying.load() }
+        Task { await reloadPoll() }
         if case .failed = obstacle {
             retry()
         } else if let followedID {
@@ -202,6 +208,18 @@ extension LiveStore {
                 try? await loadStatus(of: followedID)
                 if chat == nil { await joinChat() }
             }
+        }
+    }
+
+    /// Only the page tells which poll is active now.
+    private func reloadPoll() async {
+        guard let id = followedID else { return }
+        let revision = polls.revision
+        do {
+            let page: EventPage = try await API.decode(api.get(EventPage.path(of: address)))
+            if id == followedID { await polls.load(page.payload.event.activePollId, since: revision) }
+        } catch {
+            Log.error("Could not find the active poll: \(error)")
         }
     }
 
@@ -275,6 +293,7 @@ struct EventPage: Decodable {
             let pingInterval: Int
             let idleThreshold: Int
             let tickets: Tickets?
+            let activePollId: String?
         }
 
         struct Ticket: Decodable {

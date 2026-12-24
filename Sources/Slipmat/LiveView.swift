@@ -16,6 +16,7 @@ struct LiveView: View {
     @Environment(RequestStore.self) private var requests
     @State private var requestRoom: RequestRoom?
     @State private var problem: ActionProblem?
+    @State private var composerHeight: CGFloat = 0
     #if os(Android)
     @State private var isLandscape = false
     @State private var isKeyboardOpen = false
@@ -134,10 +135,14 @@ struct LiveView: View {
                             .environment(\.windowWidth, geometry.size.width)
                     }
                 }
+                .overlay {
+                    if !isWide { pollCard(isTyping: isTyping) }
+                }
             }
             VStack(spacing: 0) {
                 if isWide, showsWideChat {
                     chat(isTyping: isTyping)
+                        .overlay { pollCard(isTyping: isTyping) }
                         .environment(\.windowWidth, chatWidth)
                         .frame(width: chatWidth, height: chatHeight)
                         // The colors of the rows would run into the safe area.
@@ -146,6 +151,15 @@ struct LiveView: View {
                         .padding(.trailing, insets.trailing)
                         .background(Color.black.opacity(0.35))
                 }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if isWide, !showsWideChat {
+                PollLayer(polls: live.polls, isSmall: live.polls.isSmall, problem: $problem)
+                    .frame(width: min(360, geometry.size.width * 0.5))
+                    .padding(.top, insets.top + 62)
+                    .padding(.leading, insets.leading + 16)
+                    .padding(.bottom, insets.bottom + 12)
             }
         }
         .ignoresSafeArea(edges: isWide ? .all : [])
@@ -172,18 +186,37 @@ struct LiveView: View {
             }
     }
 
+    /// Over everything between the video and the composer. The bar is in `chat`, below the strip.
+    private func pollCard(isTyping: Bool) -> some View {
+        PollLayer(polls: live.polls, isSmall: live.polls.isSmall || isTyping, hasBar: false, problem: $problem)
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, composerHeight + 8)
+    }
+
     private func chat(isTyping: Bool) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 if !isTyping { LiveChatBar(live: live) { requestRoom = $0 } }
             }
             ZStack { messages(isTyping: isTyping) }
+                .overlay {
+                    PollLayer(
+                        polls: live.polls, isSmall: live.polls.isSmall || isTyping, hasCard: false, problem: $problem
+                    )
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                }
         }
     }
 
     @ViewBuilder private func messages(isTyping: Bool) -> some View {
         if let chat = live.chat {
-            ChatPane(chat: chat, isLive: true, showsHype: live.takesHype && !isTyping, open: show)
+            let hasPollBar = live.polls.visible != nil && (live.polls.isSmall || isTyping)
+            ChatPane(
+                chat: chat, isLive: true, showsHype: live.takesHype && !isTyping,
+                topInset: hasPollBar ? PollBar.height + 8 : 0, composerResized: { composerHeight = $0 }, open: show
+            )
                 .id(chat.slug)
         } else {
             VStack(spacing: 12) {

@@ -11,6 +11,8 @@ struct ChatPane: View {
     var topInset: CGFloat = 0
     /// Whether `topInset` is known.
     var isReady = true
+    /// Gets the height of the composer and the hype buttons.
+    var composerResized: (CGFloat) -> Void = { _ in }
     let open: (ChatScreen) -> Void
     @State private var problem: String?
     @State private var photo: PhotoItem?
@@ -51,6 +53,7 @@ struct ChatPane: View {
                 chat: chat, caret: $caret, open: open, openPhoto: { photo = PhotoItem(url: $0) },
                 openMenu: isLive ? { open(.eventMenu) } : nil, sendsOnReturn: isLive)
         }
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { composerResized($0) }
         .onChange(of: chat.draft) {
             if isLive { chats.live.heartbeat.markActivity() }
         }

@@ -74,7 +74,7 @@ struct CompletionList<Item: Identifiable, Row: View>: View {
         }
         // Half a row shows that there are more.
         .frame(maxHeight: min(height * min(CGFloat(items.count), 4.5), maxHeight))
-        .completionPanel()
+        .floatingPanel()
         .padding(.horizontal, 12)
         #if !os(Android)
         .accessibilityElement(children: .contain)
@@ -106,14 +106,15 @@ private struct CompletionButtonStyle: ButtonStyle {
     }
 }
 
-private extension View {
-    @ViewBuilder func completionPanel() -> some View {
+extension View {
+    /// For what lies over the messages.
+    @ViewBuilder func floatingPanel() -> some View {
         let shape = RoundedRectangle(cornerRadius: 21)
         #if os(Android)
         background(Theme.panel).clipShape(shape)
         #else
         if #available(iOS 26, macOS 26, *) {
-            // The tint keeps the colors of the messages behind the names faint.
+            // The tint keeps the colors of the messages behind the panel faint.
             clipShape(shape).glassEffect(.regular.tint(Theme.panel.opacity(0.7)), in: shape)
         } else {
             background(Theme.panel).clipShape(shape).shadow(color: .black.opacity(0.35), radius: 14, y: 4)
