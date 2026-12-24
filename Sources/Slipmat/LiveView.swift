@@ -12,6 +12,9 @@ struct LiveView: View {
     @AppStorage("showsChatInLandscape") private var showsWideChat = false
     /// A profile or another screen that the user opened from the chat.
     @State private var screen: ChatScreen?
+    @Environment(ChatSession.self) private var chats
+    @Environment(RequestStore.self) private var requests
+    @State private var requestRoom: RequestRoom?
     #if os(Android)
     @State private var isLandscape = false
     @State private var isKeyboardOpen = false
@@ -25,6 +28,14 @@ struct LiveView: View {
                 case .refused, .failed: refusalPage
                 default: page(geometry, isWide: isWide)
                 }
+            }
+            // Not beside the other sheet, because a view can have only one on Android.
+            .sheet(item: $requestRoom) { room in
+                RequestsView(room: room)
+                    #if os(Android)
+                    // Skip draws the handle above the sheet.
+                    .presentationDragIndicator(.hidden)
+                    #endif
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { backdrop }
@@ -48,7 +59,14 @@ struct LiveView: View {
                 if !Task.isCancelled { withAnimation { showsTitle = false } }
             }
         }
+        .overlay {
+            FloatersView(floaters: live.hype.floaters)
+                .ignoresSafeArea()
+        }
         .preferredColorScheme(.dark)
+        .task(id: RequestSource(event: live.event, loadCount: chats.loadCount)) {
+            if let event = live.event { await requests.follow(event) }
+        }
         .sheet(item: $screen) { LiveScreens(first: $0, openChat: show) }
     }
 
@@ -61,7 +79,7 @@ struct LiveView: View {
         #endif
     }
 
-    private func hidesStage(_ geometry: GeometryProxy) -> Bool {
+    private func isTyping(_ geometry: GeometryProxy) -> Bool {
         #if os(Android)
         isKeyboardOpen
         #else
@@ -73,7 +91,8 @@ struct LiveView: View {
     // The stacks around the video are always there. Skip makes the video again if a view before it comes or goes.
     private func page(_ geometry: GeometryProxy, isWide: Bool) -> some View {
         let insets = geometry.safeAreaInsets
-        let hidesStage = !isWide && hidesStage(geometry)
+        let isTyping = isTyping(geometry)
+        let hidesStage = !isWide && isTyping
         // Always a number: Android keeps the space of a `maxHeight` after it is gone.
         let height = isWide
             ? geometry.size.height + insets.top + insets.bottom : hidesStage ? 0 : geometry.size.width * 9 / 16
@@ -97,14 +116,14 @@ struct LiveView: View {
                         VStack(spacing: 0) {
                             if !hidesStage, let artist = live.event?.artist { strip(artist) }
                         }
-                        chat
+                        chat(isTyping: isTyping)
                             .environment(\.windowWidth, geometry.size.width)
                     }
                 }
             }
             VStack(spacing: 0) {
                 if isWide, showsWideChat {
-                    chat
+                    chat(isTyping: isTyping)
                         .environment(\.windowWidth, chatWidth)
                         .frame(width: chatWidth, height: chatHeight)
                         // The colors of the rows would run into the safe area.
@@ -139,9 +158,18 @@ struct LiveView: View {
             }
     }
 
-    @ViewBuilder private var chat: some View {
+    private func chat(isTyping: Bool) -> some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if !isTyping { LiveChatBar(live: live) { requestRoom = $0 } }
+            }
+            ZStack { messages(isTyping: isTyping) }
+        }
+    }
+
+    @ViewBuilder private func messages(isTyping: Bool) -> some View {
         if let chat = live.chat {
-            ChatPane(chat: chat, isLive: true, open: show)
+            ChatPane(chat: chat, isLive: true, showsHype: live.takesHype && !isTyping, open: show)
                 .id(chat.slug)
         } else {
             VStack(spacing: 12) {
@@ -319,6 +347,65 @@ struct LiveView: View {
         }
         .buttonStyle(.plain)
         .padding(.top, 12)
+    }
+}
+
+/// What the chat is about, the hype of everyone, and the way to the song requests.
+struct LiveChatBar: View {
+    @Environment(RequestStore.self) private var requests
+    let live: LiveStore
+    let openRequests: (RequestRoom) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let event = live.event, live.stage == .video || live.stage == .warmup {
+                let room = requests.openRoom(of: event)
+                let topic = live.chat?.room?.topic ?? ""
+                if room != nil || live.takesHype || !topic.isEmpty {
+                    content(topic, room)
+                }
+            }
+        }
+    }
+
+    private func content(_ topic: String, _ room: RequestRoom?) -> some View {
+        HStack(spacing: 12) {
+            Text(topic)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if live.takesHype {
+                HStack(spacing: 4) {
+                    Text(live.hype.total.formatted())
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("HYPE")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.muted)
+                }
+                .fixedSize()
+            }
+            if let room {
+                Button {
+                    openRequests(room)
+                } label: {
+                    HStack(spacing: 6) {
+                        Symbol("music.note", size: 12)
+                        Text("Requests")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .fixedSize()
+                    .eventButton(isWide: false, color: .white.opacity(0.18), minHeight: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Request songs")
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 46)
+        .background(Color.black.opacity(0.55))
     }
 }
 

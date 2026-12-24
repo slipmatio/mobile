@@ -21,6 +21,8 @@ import SwiftUI
     private(set) var chat: Chat?
     /// Why there is no chat.
     private(set) var chatProblem: String?
+    let hype = HypeStore()
+    let heartbeat = LiveHeartbeat()
     @ObservationIgnored var join: ((_ slug: String) async throws -> Chat)?
     @ObservationIgnored private var chatSlug = ""
     /// The chat that goes on after the event is archived.
@@ -40,6 +42,7 @@ import SwiftUI
 
     init(api: API) {
         self.api = api
+        player.onChange = { [heartbeat] in heartbeat.beat(reports: true) }
     }
 
     var stage: Stage {
@@ -51,6 +54,9 @@ import SwiftUI
         return event.isLive || player.event != nil ? .video : .warmup
     }
 
+    /// Listeners can send hype.
+    var takesHype: Bool { event?.isLive == true && stage == .video }
+
     /// The page of the event on the website.
     var page: URL { API.site.appending(path: address) }
 
@@ -61,6 +67,7 @@ import SwiftUI
             return
         }
         isPageOpen = true
+        heartbeat.markActivity()
         if event.id == self.event?.id, obstacle == nil, self.event?.isOnAir == true {
             player.play()
         } else {
@@ -68,6 +75,7 @@ import SwiftUI
             chat = nil
             followedID = nil
             obstacle = .joining
+            updateFollowing()
             enter(event.absoluteUrl)
         }
     }
@@ -83,6 +91,7 @@ import SwiftUI
         event = nil
         chat = nil
         isPageOpen = false
+        updateFollowing()
         player.close()
     }
 
@@ -108,6 +117,9 @@ import SwiftUI
                     refuse(.ticket)
                 } else {
                     chatSlug = page.payload.event.chatChannelSlug
+                    hype.total = page.payload.event.totalHype
+                    heartbeat.interval = page.payload.event.pingInterval
+                    heartbeat.idleThreshold = page.payload.event.idleThreshold
                     try await loadStatus(of: page.payload.event.id)
                     await joinChat()
                 }
@@ -139,6 +151,7 @@ import SwiftUI
         obstacle = .refused(refusal)
         followedID = nil
         chat = nil
+        updateFollowing()
         player.close()
     }
 
@@ -161,6 +174,13 @@ import SwiftUI
             player.close()
         }
         if player.event != nil { player.isOver = update.isOver }
+        updateFollowing()
+    }
+
+    private func updateFollowing() {
+        let id = event?.isOnAir == true ? followedID : nil
+        hype.follow(id)
+        heartbeat.follow(id)
     }
 }
 
@@ -168,6 +188,8 @@ import SwiftUI
 extension LiveStore {
     /// The socket is new, so it can have missed some messages.
     func reconnected() {
+        hype.subscribe()
+        heartbeat.beat()
         if case .failed = obstacle {
             retry()
         } else if let followedID {
@@ -223,6 +245,10 @@ struct EventPage: Decodable {
 
             let id: String
             let chatChannelSlug: String
+            let totalHype: Int
+            /// In seconds, like `idleThreshold`.
+            let pingInterval: Int
+            let idleThreshold: Int
             let tickets: Tickets?
         }
 

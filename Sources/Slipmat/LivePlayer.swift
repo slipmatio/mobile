@@ -18,9 +18,13 @@ import SkipFuse
         didSet {
             guard state != oldValue else { return }
             Log.info("Player: \(state)\(state == .playing ? ", \(streamDelay) s behind the artist" : "")")
+            record.change(to: state)
+            onChange()
             closeWhenSilent()
         }
     }
+    @ObservationIgnored var onChange: () -> Void = {}
+    @ObservationIgnored private var record = PlaybackReport()
     /// The artist has ended the event. The sound goes on until the stream runs out, because listeners are behind the
     /// artist.
     var isOver = false {
@@ -42,8 +46,20 @@ import SkipFuse
         return delay
     }
 
+    /// Whether there is sound, or the player tries to get it.
+    var isOn: Bool { event != nil && state != .paused }
+
+    /// `nil` while the player is closed.
+    var report: PlaybackReport? {
+        guard event != nil else { return nil }
+        var report = record
+        report.change(to: state)
+        return report
+    }
+
     func start(_ event: Event) {
         state = .loading
+        record = PlaybackReport()
         load(event)
         stream.play()
     }

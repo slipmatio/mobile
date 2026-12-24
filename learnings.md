@@ -401,3 +401,8 @@ In Kotlin code, write `WindowInsetsCompat.Type` with its full package name. Othe
 The keyboard makes the page smaller instead, so a portrait page can look like a landscape page. The
 bottom inset keeps its size and becomes empty space above the keyboard. Read the keyboard and the
 orientation from Compose: see `WindowState`.
+
+## Android: an overlay blocks all touches, also with `allowsHitTesting(false)`
+
+Skip's version of the modifier takes the touches itself, and shares them only with direct siblings in Compose, which the
+wrappers of an overlay are not. Leave the modifier out: a view without gestures does not take touches.

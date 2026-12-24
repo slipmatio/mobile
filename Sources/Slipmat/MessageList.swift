@@ -104,6 +104,9 @@ struct MessageList: View {
                 if !isAtEnd { endButton { scrollToEnd(proxy) } }
             }
             .animation(.easeOut(duration: 0.2), value: isAtEnd)
+            .onChange(of: isScrolling) {
+                if isLive { chats.live.heartbeat.markActivity() }
+            }
             .onAppear { scrollToStart(proxy) }
             #if !os(Android)
             .task(id: holdsUnread) {

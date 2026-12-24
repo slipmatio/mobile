@@ -32,6 +32,14 @@ import SwiftUI
     private let api: API
     private let store: Store
     private var lastFrameAt = Date.now
+    /// The app stays connected in the background while it plays. Messages can then come on a screen that nobody sees.
+    @ObservationIgnored var isInBackground = false {
+        didSet {
+            guard !isInBackground, oldValue else { return }
+            live.heartbeat.markActivity()
+            for chat in allChats where chat.readTarget != nil { saveReadSoon(chat) }
+        }
+    }
     /// `nil` while the app is not connected.
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     /// The commands that wait for an answer, oldest first, by name. An answer tells only the name.
@@ -45,10 +53,13 @@ import SwiftUI
         live = LiveStore(api: api)
         notificationSettings = NotificationSettings(api: api)
         self.store = store
-        requests.send = { [weak self] frame in
+        let send: (String) -> Void = { [weak self] frame in
             guard let socket = self?.socket else { return }
             Task { try? await socket.send(.string(frame)) }
         }
+        requests.send = send
+        live.hype.send = send
+        live.heartbeat.send = send
         live.join = { [weak self] slug in
             guard let self else { throw CancellationError() }
             return try await joinEvent(slug)
@@ -346,7 +357,7 @@ import SwiftUI
     }
 
     private func saveReadSoon(_ chat: Chat) {
-        guard chat.savingRead == nil else { return }
+        guard chat.savingRead == nil, !isInBackground else { return }
         chat.savingRead = Task {
             // Messages come on screen in bursts, and one request covers a burst.
             try? await Task.sleep(for: .milliseconds(300))
@@ -524,6 +535,13 @@ import SwiftUI
             }
         case "chat.channel_added", "chat.channel_removed", "chat.refresh":
             try await load()
+        case "hype.tick":
+            struct Tick: Decodable {
+                let eventId: String
+                let reactions: [String: Int]
+            }
+            let tick: Tick = try API.decode(value.json)
+            live.hype.receive(tick.reactions, of: tick.eventId)
         case "event.status":
             struct Update: Decodable {
                 let payload: Event

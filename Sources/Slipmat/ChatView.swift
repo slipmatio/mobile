@@ -103,7 +103,7 @@ struct ChatView: View {
 }
 
 /// What can open or close the song requests of a chat. The rest comes over the socket.
-private struct RequestSource: Equatable {
+struct RequestSource: Equatable {
     let eventID: String?
     let status: String?
     let hasAnswered: Bool

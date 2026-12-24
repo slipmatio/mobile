@@ -6,6 +6,7 @@ struct ChatPane: View {
     let chat: Chat
     /// Shows the messages in the look of the live page.
     var isLive = false
+    var showsHype = false
     /// How much of the messages a header covers.
     var topInset: CGFloat = 0
     /// Whether `topInset` is known.
@@ -39,7 +40,16 @@ struct ChatPane: View {
     }
 
     private var composer: some View {
-        MessageComposer(chat: chat, caret: $caret, open: open) { photo = PhotoItem(url: $0) }
+        VStack(spacing: 0) {
+            // For the reason of this stack, see "a text field loses the focus" in `learnings.md`.
+            VStack(spacing: 0) {
+                if showsHype { HypeBar() }
+            }
+            MessageComposer(chat: chat, caret: $caret, open: open) { photo = PhotoItem(url: $0) }
+        }
+        .onChange(of: chat.draft) {
+            if isLive { chats.live.heartbeat.markActivity() }
+        }
     }
 
     /// At most one of them has something to show.

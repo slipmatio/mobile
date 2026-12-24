@@ -92,9 +92,9 @@ struct MainView: View {
         .onChange(of: chats.isConnected ? chats.badgeCount : nil) {
             if chats.isConnected { push.setBadge(chats.badgeCount) }
         }
-        // The system closes sockets in the background, so reconnect at once when the app returns.
-        .task(id: scenePhase == .background) {
-            guard scenePhase != .background else { return }
+        .onChange(of: scenePhase == .background) { chats.isInBackground = scenePhase == .background }
+        .task(id: staysConnected) {
+            guard staysConnected else { return }
             do {
                 try await chats.run()
             } catch let error as APIError {
@@ -102,6 +102,9 @@ struct MainView: View {
             } catch {}
         }
     }
+
+    /// The system closes sockets in the background, except while the app plays.
+    private var staysConnected: Bool { scenePhase != .background || LivePlayer.shared.isOn }
 
     private var openChatSlug: String? {
         if scenePhase != .background, chats.live.isPageOpen { return chats.live.chat?.slug }

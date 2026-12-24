@@ -40,7 +40,7 @@ import SkipFuse
             let payload: Payload
         }
         do {
-            let page: Page = try await API.decode(api.get("public/events/\(event.artist.slug)/\(event.slug)/page/"))
+            let page: Page = try await API.decode(api.get(EventPage.path(of: event.absoluteUrl)))
             guard let session = page.payload.event.requestSession else {
                 rooms[event.id] = nil
                 return
