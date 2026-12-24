@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The MP3 file of a message: how far it is sent, then its player or only its download.
+/// The audio file of a message: how far it is sent, then its player or only its download.
 struct AudioCard: View {
     @Environment(ChatSession.self) private var chats
     let message: ChatMessage

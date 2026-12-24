@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Copies an MP3 file that the user chose, and refuses what Slipmat does not take.
 enum AudioFiles {
-    private static let maxBytes = 20 * 1024 * 1024
+    static let maxBytes = 20 * 1024 * 1024
     private static let unreadable = Failure(errorDescription: "Could not open the file.")
     private static let tooLarge = Failure(errorDescription: "The MP3 must not exceed 20 MB.")
     private static let wrongType = Failure(errorDescription: "Only photos and MP3 files can be uploaded.")
@@ -67,7 +67,9 @@ extension ChatMessage.Audio {
         guard let address = audio.url, let url = URL(web: address), !loading.contains(address) else { return }
         #if os(Android)
         // The browser saves the file too.
-        if !AndroidFiles.download(address, name: audio.safeName) { Task { await UIApplication.shared.open(url) } }
+        if !AndroidFiles.download(address, name: audio.safeName, type: audio.mimeType) {
+            Task { await UIApplication.shared.open(url) }
+        }
         #else
         loading.insert(address)
         failed.remove(address)

@@ -4,10 +4,11 @@ import AVFoundation
 import Foundation
 import Observation
 import SkipFuse
+import SwiftUI
 
-/// Records a shout-out and plays it. The microphone must not hear the artist, so the event is muted meanwhile. Its stream
-/// goes on, and the sound is back at the live position at once.
-@MainActor @Observable final class ShoutoutRecorder {
+/// Records a voice and plays it. The microphone must not hear the artist, so the event is muted meanwhile. Its stream goes
+/// on, and the sound is back at the live position at once.
+@MainActor @Observable final class Recorder {
     enum State {
         case idle, recording, playing
         /// The microphone starts or stops, or the system asks the user for it.
@@ -21,8 +22,11 @@ import SkipFuse
         var reference: String?
     }
 
-    static let limit = 120.0
+    /// Slipmat refuses larger files. The end of a long recording adds an index of up to 0.4 MB.
+    private static let maxBytes = AudioFiles.maxBytes - 1024 * 1024
 
+    /// In seconds. Without it, a recording can be as long as its file can be large.
+    let limit: Double?
     private(set) var state = State.idle
     /// The last recording. A new one takes its place only when it is complete.
     var take: Take?
@@ -39,6 +43,10 @@ import SkipFuse
     }
 
     var isReady: Bool { take != nil && (state == .idle || state == .playing) }
+
+    init(limit: Double?) {
+        self.limit = limit
+    }
 
     func record() {
         if state == .playing { pause() }
@@ -61,8 +69,17 @@ import SkipFuse
         if state == .playing { pause() } else { work?.cancel() }
     }
 
+    /// The same, but returns when `take` is complete.
+    func finish() async {
+        stop()
+        await work?.value
+    }
+
     /// Returns when the recording is over, for any reason. The sound is then as it was before.
     private func makeTake() async {
+        // The recording ends when the screen turns off.
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { UIApplication.shared.isIdleTimerDisabled = false }
         let live = LivePlayer.shared
         let isAlone = live.event == nil
         let wasOn = live.isOn
@@ -74,8 +91,11 @@ import SkipFuse
             let file = try UploadFiles.new("m4a").url
             try await Microphone.shared.start(file, isAlone: isAlone)
             state = .recording
-            while !Task.isCancelled, seconds < Self.limit, let now = await Microphone.shared.read() {
-                seconds = min(now.seconds, Self.limit)
+            let limit = limit ?? .infinity
+            var isFull = false
+            while !Task.isCancelled, !isFull, seconds < limit, let now = await Microphone.shared.read() {
+                seconds = min(now.seconds, limit)
+                isFull = UploadFiles.size(of: file) >= Self.maxBytes
                 // Up fast and down slowly, as a needle.
                 level += (now.level - level) * (now.level > level ? 0.6 : 0.25)
                 // Another app has the sound, for example a phone call.
@@ -89,6 +109,7 @@ import SkipFuse
                 let new = Take(file: file, seconds: seconds)
                 forget()
                 take = new
+                if isFull { problem = "The recording cannot be any longer." }
             } else {
                 try? FileManager.default.removeItem(at: file)
                 if seconds > 0 { problem = "That was too short. Try again." }
@@ -100,11 +121,18 @@ import SkipFuse
         seconds = 0
     }
 
-    /// Slipmat has the recording, or the user has made a new one.
+    /// Slipmat has the recording, or the user does not want it.
     func forget() {
-        if let take { try? FileManager.default.removeItem(at: take.file) }
-        take = nil
-        seconds = 0
+        if let file = giveAway()?.file { try? FileManager.default.removeItem(at: file) }
+    }
+
+    /// The file then belongs to the caller.
+    func giveAway() -> Take? {
+        defer {
+            take = nil
+            seconds = 0
+        }
+        return take
     }
 
     func togglePlayback() {

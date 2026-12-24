@@ -272,7 +272,7 @@ struct DraftPhoto: Identifiable {
         allMessages[index].photo?.thumbnailUrl = photo.thumbnailUrl
     }
 
-    /// The same for an MP3 file.
+    /// The same for an audio file.
     func setUploaded(_ audio: ChatMessage.Audio, of id: String) {
         guard let index = allMessages.firstIndex(where: { $0.id == id && $0.delivery != nil }) else { return }
         allMessages[index].audio = audio

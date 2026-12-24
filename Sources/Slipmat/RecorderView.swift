@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Records a shout-out with one large button, which then plays it.
+/// Records a voice with one large button, which then plays the recording.
 struct RecorderView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @Bindable var recorder: ShoutoutRecorder
+    @Bindable var recorder: Recorder
+    /// What to do if the user does not let the app use the microphone.
+    let refusal: String
 
     var body: some View {
         VStack(spacing: 6) {
@@ -15,8 +17,6 @@ struct RecorderView: View {
         .padding(.bottom, 10)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
-        .background(Color.white.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
         .sensoryFeedback(.impact, trigger: isAtWork)
         .onDisappear { recorder.stop() }
         .onChange(of: scenePhase == .background) { if $1 { recorder.stop() } }
@@ -28,7 +28,7 @@ struct RecorderView: View {
             #endif
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Allow the microphone in Settings to record a shout-out. You can also write one.")
+            Text(refusal)
         }
     }
 
@@ -80,7 +80,7 @@ struct RecorderView: View {
         switch recorder.state {
         case .recording: "Stop recording"
         case .playing: "Pause"
-        case .idle, .busy: recorder.isReady ? "Play your shout-out" : "Record"
+        case .idle, .busy: recorder.isReady ? "Play the recording" : "Record"
         }
     }
 
@@ -124,7 +124,7 @@ struct RecorderView: View {
 
     private var hint: String {
         switch recorder.state {
-        case .idle, .playing: "Tap to record, up to 2 minutes"
+        case .idle, .playing: "Tap to record" + (recorder.limit.map { ", up to \(Int($0 / 60)) minutes" } ?? "")
         case .busy: ""
         case .recording: LivePlayer.shared.isOn ? "Tap to stop. The event is muted until then." : "Tap to stop"
         }
@@ -133,12 +133,13 @@ struct RecorderView: View {
 
 /// The time that is left, or the length of the recording.
 struct RecorderTime: View {
-    let recorder: ShoutoutRecorder
+    let recorder: Recorder
 
     var body: some View {
-        let left = Int((ShoutoutRecorder.limit - recorder.seconds).rounded(.up))
-        let isEnding = recorder.state == .recording && left <= 10
-        Text(isEnding ? "\(left)" : text(left))
+        let left = recorder.limit.map { Int(($0 - recorder.seconds).rounded(.up)) }
+        let isEnding = recorder.state == .recording && left ?? .max <= 10
+        let shown = left ?? Int(recorder.seconds)
+        Text(isEnding ? "\(shown)" : text(shown))
             #if os(Android)
             .font(.system(size: 46, weight: .semibold))
             #else
@@ -146,13 +147,13 @@ struct RecorderTime: View {
             #endif
             .foregroundStyle(isEnding ? Theme.danger : .white)
             // A pulse in each of the last seconds.
-            .scaleEffect(isEnding ? (left % 2 == 0 ? 1.35 : 1.2) : 1)
-            .animation(.spring(duration: 0.3, bounce: 0.3), value: isEnding ? left : 0)
+            .scaleEffect(isEnding ? (shown % 2 == 0 ? 1.35 : 1.2) : 1)
+            .animation(.spring(duration: 0.3, bounce: 0.3), value: isEnding ? shown : 0)
             .frame(height: 56)
     }
 
-    private func text(_ left: Int) -> String {
-        var seconds = left
+    private func text(_ shown: Int) -> String {
+        var seconds = shown
         if recorder.isReady, let take = recorder.take {
             seconds = Int(recorder.seconds > 0 ? recorder.seconds : take.seconds.rounded())
         }
@@ -160,13 +161,14 @@ struct RecorderTime: View {
     }
 }
 
-/// Fills up during the recording, and follows the playback.
+/// Fills up during the recording if it has a limit, and follows the playback.
 struct RecorderRing: View {
-    let recorder: ShoutoutRecorder
+    let recorder: Recorder
 
     var body: some View {
         let isReady = recorder.isReady
-        let part = recorder.seconds / (isReady ? recorder.take?.seconds ?? 1 : ShoutoutRecorder.limit)
+        let length = isReady ? recorder.take?.seconds : recorder.limit
+        let part = length.map { recorder.seconds / $0 } ?? (recorder.state == .recording ? 1 : 0)
         ZStack {
             Circle()
                 .stroke(Color.white.opacity(0.2), lineWidth: 5)
@@ -183,7 +185,7 @@ struct RecorderRing: View {
 
 /// Grows with the voice.
 struct RecorderHalo: View {
-    let recorder: ShoutoutRecorder
+    let recorder: Recorder
 
     var body: some View {
         ZStack {

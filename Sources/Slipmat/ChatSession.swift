@@ -178,7 +178,7 @@ import SwiftUI
                     chat.setUploaded(uploaded, of: message.id)
                 } else if let audio = message.audio, let file = audio.file.map(UploadFiles.url) {
                     let uploaded: ChatMessage.Audio = try await upload(
-                        file, name: audio.originalFilename, type: "audio/mpeg", with: message, to: chat)
+                        file, name: audio.originalFilename, type: audio.mimeType, with: message, to: chat)
                     chat.setUploaded(uploaded, of: message.id)
                     try? FileManager.default.removeItem(at: file)
                 } else {

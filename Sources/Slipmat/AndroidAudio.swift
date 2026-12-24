@@ -68,14 +68,14 @@ final class AndroidFiles {
 
     /// Saves a file in the Downloads folder. Android shows the progress in a notification. Returns `false` if the app
     /// cannot do it.
-    static func download(_ address: String, name: String) -> Bool {
+    static func download(_ address: String, name: String, type: String) -> Bool {
         // Older versions need a permission for the folder.
         guard Build.VERSION.SDK_INT >= 29 else { return false }
         do {
             let context = ProcessInfo.processInfo.androidContext
             let request = DownloadManager.Request(Uri.parse(address))
                 .setTitle(name)
-                .setMimeType("audio/mpeg")
+                .setMimeType(type)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             (context.getSystemService(Context.DOWNLOAD_SERVICE) as! DownloadManager).enqueue(request)
@@ -88,7 +88,7 @@ final class AndroidFiles {
     }
 }
 
-/// Records a shout-out.
+/// The microphone for `Recorder`.
 final class AndroidMicrophone {
     private var recorder: MediaRecorder?
     private var focus: AudioFocusRequest?
@@ -193,7 +193,7 @@ final class SoundPlayer {
     }
 
     func open(_ address: String, at seconds: Double) {
-        // With the focus, a shout-out would pause the event for good. The event is only muted then.
+        // With the focus, a recording would pause the event for good. The event is only muted then.
         player.setAudioAttributes(audio, StreamPlayer.current?.player.playWhenReady != true)
         player.setMediaItem(MediaItem.fromUri(address), Int64(seconds * 1000.0))
         player.prepare()

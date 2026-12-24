@@ -38,7 +38,7 @@ import SkipFuse
             closeWhenSilent()
         }
     }
-    /// The stream goes on without sound. Only `ShoutoutRecorder` sets it.
+    /// The stream goes on without sound. Only `Recorder` sets it.
     @ObservationIgnored var isMuted = false {
         didSet { if event != nil { stream.isMuted = isMuted } }
     }

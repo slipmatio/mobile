@@ -14,7 +14,7 @@ struct ChatMessage: Identifiable, Equatable {
         var source: URL? { file.map(UploadFiles.url) ?? URL(web: url) }
     }
 
-    /// An MP3 file.
+    /// An MP3 file or a voice message.
     struct Audio: Codable, Equatable {
         /// `nil` until Slipmat has the file.
         var url: String?
@@ -24,6 +24,9 @@ struct ChatMessage: Identifiable, Equatable {
         var durationSeconds: Double?
         /// The name of the file in `UploadFiles`, until Slipmat has it.
         var file: String?
+
+        /// The user can choose an MP3 file with any name, but a voice message always gets its name from the app.
+        var mimeType: String { originalFilename.lowercased().hasSuffix(".m4a") ? "audio/mp4" : "audio/mpeg" }
     }
 
     /// What only event notices and the messages of ElvisBot have.
@@ -109,7 +112,7 @@ struct ChatMessage: Identifiable, Equatable {
         }
         if let audio, line.isEmpty { return audio.originalFilename }
         // The list of chats has no `audio`, only the link to the file at the end of the text.
-        if audio == nil, let link = runs.last, let url = link.url, url.pathExtension == "mp3",
+        if audio == nil, let link = runs.last, let url = link.url, ["mp3", "m4a"].contains(url.pathExtension),
            !url.absoluteString.hasSuffix(link.text), line.count > link.text.count, line.hasSuffix(link.text) {
             line = line.dropLast(link.text.count).trimmingCharacters(in: .whitespaces)
         }

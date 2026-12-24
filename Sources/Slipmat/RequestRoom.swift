@@ -27,7 +27,7 @@ import SkipFuse
     /// The IDs of the shout-outs without a song that the user has sent.
     private var ownShoutouts: Set<String> = []
     /// Here and not in the sheet, so that a closed sheet does not lose the recording.
-    let recorder = ShoutoutRecorder()
+    let recorder = Recorder(limit: 120)
     /// The requests whose vote is on its way.
     private(set) var savingIDs: Set<String> = []
     /// Why the last vote or withdrawal had no effect.

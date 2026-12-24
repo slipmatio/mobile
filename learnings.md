@@ -417,8 +417,11 @@ server refuses the key and the app deletes it. Sign in again in the first app af
 ## Simulator and emulator: the microphone hangs until macOS allows it
 
 At the first recording in the iOS simulator, macOS shows a microphone question of its own, and `AVAudioRecorder` hangs
-until somebody answers it. The Android emulator hangs in the same way with `-allow-host-audio`. Without the option, it
-records silence. After a crash, it waits for an answer about the crash report: start it with `-crash-report-mode never`.
+until somebody answers it. The Android emulator hangs in the same way, and can crash. While its question is open, the
+simulator cannot record either.
+
+Start the emulator with `-no-audio`: it then records silence and macOS does not ask. After a crash, it waits for an
+answer about the crash report. `-crash-report-mode never` prevents that.
 
 ## Android: an overlay blocks all touches, also with `allowsHitTesting(false)`
 

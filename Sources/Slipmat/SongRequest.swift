@@ -110,7 +110,7 @@ extension SongRequest: Decodable {
 /// The one message of a new request.
 enum RequestNote {
     case text(String, isShoutout: Bool)
-    /// The last recording of the `ShoutoutRecorder`, which is always a shout-out.
+    /// The last recording of the `RequestRoom`, which is always a shout-out.
     case recording
 }
 

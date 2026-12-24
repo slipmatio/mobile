@@ -62,7 +62,7 @@ struct MessagePhoto: View {
     }
 }
 
-/// The MP3 file, the post and the links of a message, from edge to edge.
+/// The audio file, the post and the links of a message, from edge to edge.
 struct MessageCards: View {
     @Environment(ChatSession.self) private var chats
     let message: ChatMessage

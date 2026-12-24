@@ -49,7 +49,7 @@ struct ChatPane: View {
             }
             MessageComposer(
                 chat: chat, caret: $caret, open: open, openPhoto: { photo = PhotoItem(url: $0) },
-                openMenu: isLive ? { open(.eventMenu) } : nil, sendsOnReturn: isLive)
+                openMenu: isLive ? { open(.eventMenu) } : nil, sendsOnReturn: isLive, takesVoice: !isLive)
         }
         .onChange(of: chat.draft) {
             if isLive { chats.live.heartbeat.markActivity() }

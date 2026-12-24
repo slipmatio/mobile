@@ -4,8 +4,8 @@ import ImageIO
 import UniformTypeIdentifiers
 #endif
 
-/// The photos and MP3 files that this device sends. A message shows the file of its photo, so that the app does not load
-/// its own photos. The store deletes the files that no message or draft needs.
+/// The photos, MP3 files and recordings that this device sends. A message shows the file of its photo, so that the app
+/// does not load its own photos. The store deletes the files that no message or draft needs.
 enum UploadFiles {
     static let folder = URL.applicationSupportDirectory.appending(path: "photos")
 
@@ -15,6 +15,12 @@ enum UploadFiles {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = "\(UUID().uuidString).\(type)"
         return (name, url(name))
+    }
+
+    /// In bytes, or 0 if there is no such file.
+    static func size(of file: URL) -> Int {
+        // The attributes of a file have another type of number on Android, and a `URL` keeps an old size.
+        Int((try? FileHandle(forReadingFrom: file).seekToEnd()) ?? 0)
     }
 }
 

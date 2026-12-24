@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The one message to the artist: a text, or a recording if the artist takes them.
 struct NoteInput: View {
-    let recorder: ShoutoutRecorder
+    let recorder: Recorder
     let prompt: String
     @Binding var text: String
     let canRecord: Bool
@@ -25,7 +25,11 @@ struct NoteInput: View {
             }
             ZStack(alignment: .top) {
                 if canRecord && records {
-                    RecorderView(recorder: recorder)
+                    RecorderView(
+                        recorder: recorder,
+                        refusal: "Allow the microphone in Settings to record a shout-out. You can also write one.")
+                        .background(Color.white.opacity(0.07))
+                        .clipShape(RoundedRectangle(cornerRadius: 24))
                         .transition(.opacity)
                         .id("recorder")
                 } else {

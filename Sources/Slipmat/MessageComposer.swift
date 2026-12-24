@@ -10,6 +10,8 @@ struct MessageComposer: View {
     var openMenu: (() -> Void)?
     /// Whether the return key of the keyboard sends the message.
     var sendsOnReturn = false
+    /// Whether the user can record a voice message.
+    var takesVoice = false
     @State private var problem: String?
     /// What a command has done. It goes away by itself.
     @State private var confirmation: String?
@@ -106,18 +108,20 @@ struct MessageComposer: View {
                     text: $chat.draft, caret: $caret, highlights: chats.mentionRanges(in: chat) + commandRange,
                     prompt: prompt, inset: canPostAsArtist ? 46 : 16, pastePhotos: attach,
                     submit: sendsOnReturn ? { if canSend, !isRunning { send() } } : nil)
-                Button(action: send) {
-                    sendSymbol
-                        .frame(width: 34, height: 34)
-                        .background(canSend ? Theme.accent : Theme.quietBadge)
-                        .clipShape(Circle())
+                ZStack {
+                    if takesVoice, isEmpty, !isOpeningAudio {
+                        VoiceButton(sendTitle: sendTitle, send: send)
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                            .id("record")
+                    } else {
+                        sendButton
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                            .id("send")
+                    }
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSend || isRunning)
-                .opacity(isEmpty ? 0 : 1)
                 .animation(.easeOut(duration: 0.15), value: isEmpty)
-                .accessibilityLabel(Text(canPostAsArtist ? "Send as \(speaker)" : "Send"))
-                .padding(4)
+                // An animated stack takes all the room that it gets on Android.
+                .frame(width: 42, height: 42)
             }
             .frame(minHeight: 42)
         }
@@ -140,6 +144,22 @@ struct MessageComposer: View {
     private var prompt: String {
         guard canPostAsArtist else { return chat.hasDraftFiles ? "Add a caption" : "Message" }
         return "\(chat.hasDraftFiles ? "Caption" : "Message") as \(speaker)"
+    }
+
+    private var sendTitle: String { canPostAsArtist ? "Send as \(speaker)" : "Send" }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            sendSymbol
+                .frame(width: 34, height: 34)
+                .background(canSend ? Theme.accent : Theme.quietBadge)
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend || isRunning)
+        .opacity(isEmpty ? 0 : 1)
+        .accessibilityLabel(Text(sendTitle))
+        .padding(4)
     }
 
     private var sendSymbol: some View {
@@ -217,6 +237,14 @@ struct MessageComposer: View {
         do {
             try chats.send(text, photos: chat.draftPhotos.compactMap(\.photo), audio: chat.draftAudio, to: chat)
             withAnimation(.snappy(duration: 0.25)) { chat.clearDraft() }
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func send(_ voice: ChatMessage.Audio) {
+        do {
+            try chats.send("", photos: [], audio: voice, to: chat)
         } catch {
             problem = error.localizedDescription
         }
