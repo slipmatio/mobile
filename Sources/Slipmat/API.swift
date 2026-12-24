@@ -11,16 +11,18 @@ struct API: Sendable {
     static let streams = url("https://frankie.slipmat.io", override: "stream-url")
     private static let server = url("https://api.slipmat.io", override: "api-url")
 
-    /// Debug builds use the URL in the `override` text file in `Resources` if it exists. Release builds always use
-    /// production.
+    /// Debug builds use the public sandbox, or the URL in the `override` text file in `Resources` if it exists. Release
+    /// builds always use production.
     private static func url(_ production: String, override: String) -> URL {
         #if DEBUG
-        if let file = Bundle.module.url(forResource: override, withExtension: "txt") {
-            let text = try! String(contentsOf: file, encoding: .utf8)
-            return URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines))!
+        guard let file = Bundle.module.url(forResource: override, withExtension: "txt") else {
+            return URL(string: "https://sandbox.sli.pm")!
         }
-        #endif
+        let text = try! String(contentsOf: file, encoding: .utf8)
+        return URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines))!
+        #else
         return URL(string: production)!
+        #endif
     }
 
     private static let session: URLSession = {

@@ -37,6 +37,9 @@ This project is in **alpha**. We're still evaluating the [Skip framework](https:
 
 All contributions are welcome. Please follow our [AI Policy](AI_POLICY.md) when working with AI agents.
 
+Debug builds use a public [sandbox](docs/development.md#sandbox) with fake data, so you can build the app and sign in
+without a Slipmat account.
+
 Development discussions should happen on GitHub or in [Slipmat Dev chat](https://slipmat.io/chat/slipmat-dev/).
 
 ## License

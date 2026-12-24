@@ -407,6 +407,11 @@ The keyboard makes the page smaller instead, so a portrait page can look like a 
 bottom inset keeps its size and becomes empty space above the keyboard. Read the keyboard and the
 orientation from Compose: see `WindowState`.
 
+## iOS simulator: a copy of the app with another bundle ID deletes the saved sign-in
+
+The simulator build has no entitlements, so all copies share one Keychain item. When the copy uses another server, the
+server refuses the key and the app deletes it. Sign in again in the first app after the test.
+
 ## Android: an overlay blocks all touches, also with `allowsHitTesting(false)`
 
 Skip's version of the modifier takes the touches itself, and shares them only with direct siblings in Compose, which the
