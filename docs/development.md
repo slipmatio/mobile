@@ -43,6 +43,8 @@ turn them on, download `google-services.json` of your Firebase project to
 
 ## Releases
 
-To release a version, push a tag with its number, for example `v0.0.1`. Xcode Cloud then sends the
-iOS app to TestFlight, and `.github/workflows/release.yml` adds the APK to a GitHub release. Both
-take the version from the tag, not from `Skip.env`.
+To release a version, push the branch, and then a tag with its number, for example `v0.0.1`. Xcode
+Cloud sends the iOS app to TestFlight, and `.github/workflows/release.yml` adds the APK to a GitHub
+release. Both take the version from the tag, not from `Skip.env`.
+
+If no iOS build starts, see [known issues](known-issues.md#xcode-cloud-can-miss-a-tag).

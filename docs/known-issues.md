@@ -28,3 +28,20 @@ there until the user touches it.
 ### Message bubbles have empty space above very large text
 
 This happens with the very large text sizes of the system.
+
+## Releases
+
+### Xcode Cloud can miss a tag
+
+Sometimes no iOS build starts for a new tag, and there is no error. On GitHub, the check suite of
+Xcode Cloud stays queued and has no check run. A build normally starts in less than a minute.
+
+The cause is unknown. Other projects have the same problem:
+[herdr-sheepdog](https://github.com/kccarlos/herdr-sheepdog/pull/904),
+[mensa-app](https://github.com/wksolution/mensa-app/pull/5) and
+[a thread on the Apple forum](https://developer.apple.com/forums/thread/842607).
+
+- **Before:** push the branch first, and the tag in a second push. Xcode Cloud missed `v0.0.4`, which
+  was pushed together with the branch. This is not proven to be the cause.
+- **After:** release the next version, or start the build of the tag in App Store Connect. To push the
+  same tag again helped herdr-sheepdog, but not `v0.0.4`. It also starts the Android release again.
