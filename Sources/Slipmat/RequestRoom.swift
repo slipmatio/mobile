@@ -24,6 +24,8 @@ import SkipFuse
     private(set) var catalogProblem: String?
     /// The requests that the artist has not handled yet, by the ID of the song.
     private(set) var openRequests: [String: SongRequest] = [:]
+    /// The requests of the user, also those that the artist has handled. Stored, because every song in a list needs it.
+    private var ownCount = 0
     /// The IDs of the shout-outs without a song that the user has sent.
     private var ownShoutouts: Set<String> = []
     /// Here and not in the sheet, so that a closed sheet does not lose the recording.
@@ -154,6 +156,8 @@ import SkipFuse
             if open[id] == nil || isOwn(request) { open[id] = request }
         }
         openRequests = open
+        let own = requests.filter(isOwn).count
+        if own != ownCount { ownCount = own }
     }
 
     /// The song from the collection, with its cover, or else only what the request tells.
@@ -175,9 +179,7 @@ import SkipFuse
 
     /// The requests that the user can still send, or `nil` if there is no limit.
     var requestsLeft: Int? {
-        guard session.maxRequestsPerUser > 0 else { return nil }
-        // Also those that the artist has handled.
-        return max(0, session.maxRequestsPerUser - requests.filter(isOwn).count)
+        session.maxRequestsPerUser > 0 ? max(0, session.maxRequestsPerUser - ownCount) : nil
     }
 
     var canRequest: Bool { session.takesSongs && requestsLeft != 0 }

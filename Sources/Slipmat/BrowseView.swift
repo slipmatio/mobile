@@ -31,67 +31,46 @@ struct BrowseView: View {
     private var query: String { search.trimmingCharacters(in: .whitespaces) }
 }
 
-private enum Shelf: String {
-    case event, wanted, artists, genres, heading
-}
-
 struct StartPage: View {
-    @Environment(RequestRoom.self) private var room
-    @Environment(RequestNavigation.self) private var navigation
     let catalog: Catalog
-    /// The shelves on screen. The index of the songs would cover them.
-    @State private var visible: Set<String> = [Shelf.event.rawValue]
 
     var body: some View {
         AlphabetList(
-            alphabet: catalog.songAlphabet, hidesIndex: !visible.isEmpty, artwork: { catalog.songs[$0].artwork }
-        ) {
-            ForEach(shelves, id: \.rawValue) { shelf in
-                VStack(alignment: .leading, spacing: 0) { view(of: shelf) }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .onAppear { if shelf != .heading { visible.insert(shelf.rawValue) } }
-                    .onDisappear { visible.remove(shelf.rawValue) }
-                    .requestRow(leading: 0, trailing: 0)
-            }
-        } item: { number in
-            SongRow(song: catalog.songs[number])
-        }
+            catalog: catalog, alphabet: catalog.songAlphabet, item: { .song(catalog.songs[$0]) },
+            top: Shelves(catalog: catalog))
     }
+}
 
-    private var shelves: [Shelf] {
-        var shelves = [Shelf.event]
-        if !wanted.isEmpty { shelves.append(.wanted) }
-        if catalog.topArtists.count > 2 { shelves.append(.artists) }
-        if !catalog.genres.isEmpty { shelves.append(.genres) }
-        return shelves + [.heading]
-    }
+/// What is above the songs. Apart from the list, because the votes for the most wanted songs change often.
+struct Shelves: View {
+    @Environment(RequestRoom.self) private var room
+    @Environment(RequestNavigation.self) private var navigation
+    let catalog: Catalog
 
-    private var wanted: [SongRequest] {
-        Array(room.requests.filter { $0.isOpen && $0.votes > 0 }.sorted { $0.votes > $1.votes }.prefix(12))
-    }
-
-    @ViewBuilder private func view(of shelf: Shelf) -> some View {
-        switch shelf {
-        case .event:
+    var body: some View {
+        let wanted = wanted
+        VStack(alignment: .leading, spacing: 0) {
             EventCaption()
-        case .wanted:
-            ShelfTitle("Most wanted now")
-            shelfRow {
-                ForEach(wanted) { WantedCard(request: $0) }
-            }
-        case .artists:
-            ShelfTitle("Artists") { navigation.open(.artists) }
-            shelfRow {
-                ForEach(catalog.topArtists) { ArtistCard(artist: $0) }
-            }
-        case .genres:
-            ShelfTitle("Genres")
-            shelfRow {
-                ForEach(catalog.genres, id: \.genre) { item in
-                    GenreCard(genre: item.genre, artwork: item.artwork)
+            if !wanted.isEmpty {
+                ShelfTitle("Most wanted now")
+                shelfRow {
+                    ForEach(wanted) { WantedCard(request: $0) }
                 }
             }
-        case .heading:
+            if catalog.topArtists.count > 2 {
+                ShelfTitle("Artists") { navigation.open(.artists) }
+                shelfRow {
+                    ForEach(catalog.topArtists) { ArtistCard(artist: $0) }
+                }
+            }
+            if !catalog.genres.isEmpty {
+                ShelfTitle("Genres")
+                shelfRow {
+                    ForEach(catalog.genres, id: \.genre) { item in
+                        GenreCard(genre: item.genre, artwork: item.artwork)
+                    }
+                }
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("All songs")
                     .font(.system(size: 22, weight: .bold))
@@ -104,6 +83,10 @@ struct StartPage: View {
             .padding(.top, 28)
             .padding(.bottom, 6)
         }
+    }
+
+    private var wanted: [SongRequest] {
+        Array(room.requests.filter { $0.isOpen && $0.votes > 0 }.sorted { $0.votes > $1.votes }.prefix(12))
     }
 
     private func shelfRow(@ViewBuilder _ cards: () -> some View) -> some View {
@@ -415,11 +398,8 @@ struct GenrePage: View {
     var body: some View {
         ZStack {
             if let songs {
-                AlphabetList(alphabet: songs.alphabet, artwork: { songs.catalog.songs[$0].artwork }) {
-                    EmptyView()
-                } item: { number in
-                    SongRow(song: songs.catalog.songs[number])
-                }
+                AlphabetList<EmptyView>(
+                    catalog: songs.catalog, alphabet: songs.alphabet, item: { .song(songs.catalog.songs[$0]) })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -437,11 +417,8 @@ struct ArtistsPage: View {
     var body: some View {
         ZStack {
             if let catalog = room.catalog {
-                AlphabetList(alphabet: catalog.artistAlphabet, artwork: { catalog.artists[$0].artwork }) {
-                    EmptyView()
-                } item: { number in
-                    ArtistRow(artist: catalog.artists[number])
-                }
+                AlphabetList<EmptyView>(
+                    catalog: catalog, alphabet: catalog.artistAlphabet, item: { .artist(catalog.artists[$0]) })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

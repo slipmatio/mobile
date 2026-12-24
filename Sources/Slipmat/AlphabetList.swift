@@ -1,42 +1,79 @@
 import SwiftUI
 
-/// A long list from A to Z, with an index at its edge. Other rows can be above it.
-struct AlphabetList<Top: View, Item: View>: View {
-    let alphabet: Alphabet
-    /// The index would cover what is above the alphabet.
-    var hidesIndex = false
-    /// The cover of an item.
-    let artwork: (Int) -> Artwork?
-    @ViewBuilder let top: () -> Top
-    @ViewBuilder let item: (Int) -> Item
+enum AlphabetItem {
+    case song(Song)
+    case artist(SongArtist)
 
+    var artwork: Artwork? {
+        switch self {
+        case .song(let song): song.artwork
+        case .artist(let artist): artist.artwork
+        }
+    }
+}
+
+/// A long list from A to Z, with an index at its edge.
+struct AlphabetList<Top: View>: View {
+    let catalog: Catalog
+    let alphabet: Alphabet
+    let item: (Int) -> AlphabetItem
+    /// The row above the alphabet.
+    var top: Top?
+    @State private var place = AlphabetPlace()
+    #if os(iOS)
+    @State private var scroller = SongTableScroller()
+
+    var body: some View {
+        let first = top == nil ? 0 : 1
+        ZStack(alignment: .trailing) {
+            SongTable(
+                id: ObjectIdentifier(catalog), count: alphabet.rows.count + first,
+                row: { row in
+                    if row < first { return .view(id: "top", AnyView(top)) }
+                    return switch alphabet.rows[row - first] {
+                    case .letter(let letter): .letter(letter)
+                    case .item(let number):
+                        switch item(number) {
+                        case .song(let song): .song(song)
+                        case .artist(let artist): .artist(artist)
+                        }
+                    }
+                },
+                trailing: trailing, scroller: alphabet.letters.isEmpty ? nil : scroller,
+                onScroll: { end in
+                    let isAtTop = first > 0 && end > 0
+                    if isAtTop != place.isAtTop { place.isAtTop = isAtTop }
+                })
+                .ignoresSafeArea()
+            if !alphabet.letters.isEmpty {
+                AlphabetIndex(letters: alphabet.letters.map(\.letter), place: place) { index in
+                    scroller.scroll(to: alphabet.letters[index].row + first)
+                }
+            }
+        }
+        .onAppear { if first == 0 { place.isAtTop = false } }
+    }
+    #else
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                top()
+                if let top {
+                    top
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .onAppear { place.isAtTop = true }
+                        .onDisappear { place.isAtTop = false }
+                        .requestRow(leading: 0, trailing: 0)
+                }
                 // By number: Android looks for the target of `scrollTo` row by row, and numbers are the fastest.
                 ForEach(0..<alphabet.rows.count, id: \.self) { row in
-                    // The stack makes it one view, or iOS makes all rows at once to count them.
-                    ZStack(alignment: .leading) {
-                        switch alphabet.rows[row] {
-                        case .letter(let letter):
-                            Text(letter)
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(Theme.link)
-                                .padding(.top, 14)
-                                .padding(.bottom, 4)
-                                .accessibilityAddTraits(.isHeader)
-                        case .item(let number):
-                            item(number)
+                    ZStack(alignment: .leading) { view(of: alphabet.rows[row]) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .onAppear {
+                            ArtworkPrefetch.rowAppeared(row, of: alphabet.rows.count) { row in
+                                if case .item(let number) = alphabet.rows[row] { item(number).artwork } else { nil }
+                            }
                         }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .onAppear {
-                        ArtworkPrefetch.rowAppeared(row, of: alphabet.rows.count) { row in
-                            if case .item(let number) = alphabet.rows[row] { artwork(number) } else { nil }
-                        }
-                    }
-                    .requestRow(trailing: alphabet.letters.isEmpty ? 12 : 26)
+                        .requestRow(trailing: trailing)
                 }
             }
             .requestList()
@@ -44,21 +81,46 @@ struct AlphabetList<Top: View, Item: View>: View {
             .scrollDismissesKeyboard(.immediately)
             .overlay(alignment: .trailing) {
                 if !alphabet.letters.isEmpty {
-                    AlphabetIndex(letters: alphabet.letters.map(\.letter)) { index in
+                    AlphabetIndex(letters: alphabet.letters.map(\.letter), place: place) { index in
                         proxy.scrollTo(alphabet.letters[index].row, anchor: .top)
                     }
-                    .opacity(hidesIndex ? 0 : 1)
-                    .allowsHitTesting(!hidesIndex)
-                    .animation(.easeOut(duration: 0.2), value: hidesIndex)
                 }
             }
         }
+        .onAppear { if top == nil { place.isAtTop = false } }
     }
+
+    @ViewBuilder private func view(of row: Alphabet.Row) -> some View {
+        switch row {
+        case .letter(let letter):
+            Text(letter)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.link)
+                .padding(.top, 14)
+                .padding(.bottom, 4)
+                .accessibilityAddTraits(.isHeader)
+        case .item(let number):
+            switch item(number) {
+            case .song(let song): SongRow(song: song)
+            case .artist(let artist): ArtistRow(artist: artist)
+            }
+        }
+    }
+    #endif
+
+    private var trailing: CGFloat { alphabet.letters.isEmpty ? 12 : 26 }
+}
+
+/// An object, so that only the index is drawn again when it changes, and not the list.
+@MainActor @Observable final class AlphabetPlace {
+    /// The row above the alphabet is on screen. The index would cover it.
+    var isAtTop = true
 }
 
 /// The letters at the edge of a long list. The user drags along them.
 struct AlphabetIndex: View {
     let letters: [String]
+    let place: AlphabetPlace
     let scroll: (Int) -> Void
     @State private var current: Int?
     @State private var height: CGFloat = 0
@@ -98,6 +160,9 @@ struct AlphabetIndex: View {
         .padding(.vertical, 8)
         // The list beside it has the same content for a screen reader.
         .accessibilityHidden(true)
+        .opacity(place.isAtTop ? 0 : 1)
+        .allowsHitTesting(!place.isAtTop)
+        .animation(.easeOut(duration: 0.2), value: place.isAtTop)
     }
 
     private func move(to y: CGFloat) {

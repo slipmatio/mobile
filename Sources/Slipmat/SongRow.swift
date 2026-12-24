@@ -74,11 +74,7 @@ struct SongStateButton: View {
                 Button {
                     navigation.open(song)
                 } label: {
-                    Symbol("plus", size: 15)
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(Color.white.opacity(0.1))
-                        .clipShape(Circle())
+                    PlusBadge()
                         .frame(width: 44, height: 44, alignment: .trailing)
                         #if !os(Android)
                         .contentShape(Rectangle())
@@ -87,10 +83,30 @@ struct SongStateButton: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Request \(song.title)")
             }
-        case .requested:
-            RequestedBadge()
-        case .wanted:
-            if let request = room.request(for: song) { VoteButton(request: request) }
+        case .requested, .wanted:
+            SongBadge(song: song)
+        }
+    }
+}
+
+struct PlusBadge: View {
+    var body: some View {
+        Symbol("plus", size: 15)
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(Color.white.opacity(0.1))
+            .clipShape(Circle())
+    }
+}
+
+/// The votes for a song that someone has requested, or that the user has.
+struct SongBadge: View {
+    @Environment(RequestRoom.self) private var room
+    let song: Song
+
+    var body: some View {
+        if let request = room.request(for: song) {
+            if room.isOwn(request) { RequestedBadge() } else { VoteButton(request: request) }
         }
     }
 }

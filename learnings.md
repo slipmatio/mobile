@@ -353,6 +353,19 @@ A sheet gets only the environment that is set outside `.sheet`. Put `.environmen
 If the content of a `ForEach` is a `switch` or an `if`, `List` makes all rows to count them. Put the
 content in a stack, so that each element is one view.
 
+## iOS: a long `List` does not scroll smoothly
+
+`List` makes and measures the views of each new row, which takes longer than one frame. Use
+`SongTable`. In 12 fast swipes through 29,000 songs, `List` had 108 late frames and `SongTable` none.
+
+## iOS: a SwiftUI view in a table cell moves near the bars, or its row is too high
+
+`UIHostingConfiguration` keeps the view inside the safe area. Use a `UIHostingController` with
+`safeAreaRegions = []`.
+
+The row then does not follow a change of the height, also not with `sizingOptions`. Call
+`invalidateIntrinsicContentSize()` on the cell when the height changes: see `HostCell`.
+
 ## `Date.formatted(.iso8601.time(...))` leaves out the date
 
 Each call on `.iso8601` selects a field, and the text has only the selected ones. For a full

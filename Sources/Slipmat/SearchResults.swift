@@ -41,23 +41,7 @@ struct SearchResults: View {
     @State private var found: String?
 
     var body: some View {
-        let rows = rows
-        ScrollViewReader { proxy in
-            List {
-                ForEach(rows) { row in
-                    ZStack(alignment: .leading) { view(of: row) }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .prefetchesCovers(after: row, in: rows, artwork: \.artwork)
-                        .requestRow(trailing: 12)
-                }
-            }
-            .requestList()
-            .scrollDismissesKeyboard(.immediately)
-            // The list keeps the first visible row in place, and better results can come in above it.
-            .onChange(of: found) {
-                if let best = rows.first { proxy.scrollTo(best.id, anchor: .top) }
-            }
-        }
+        list(of: rows)
         .task(id: query) {
             ArtworkPrefetch.drop()
             guard let results = await room.catalog?.search(query), !Task.isCancelled else {
@@ -71,6 +55,49 @@ struct SearchResults: View {
         }
         .task(id: query) { await searchSpotify() }
     }
+
+    // The list keeps the first visible row in place, and better results can come in above it. So it goes to its start for
+    // each new query.
+    #if os(iOS)
+    private func list(of rows: [Row]) -> some View {
+        SongTable(
+            id: rows.map(\.id), count: rows.count,
+            row: { number in
+                switch rows[number] {
+                case .song(let song): .song(song)
+                case .artist(let artist): .artist(artist)
+                case let row:
+                    .view(
+                        id: row.id,
+                        AnyView(
+                            view(of: row)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 16)
+                                .padding(.trailing, 12)))
+                }
+            },
+            startTrigger: found)
+            .ignoresSafeArea()
+    }
+    #else
+    private func list(of rows: [Row]) -> some View {
+        ScrollViewReader { proxy in
+            List {
+                ForEach(rows) { row in
+                    ZStack(alignment: .leading) { view(of: row) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .prefetchesCovers(after: row, in: rows, artwork: \.artwork)
+                        .requestRow(trailing: 12)
+                }
+            }
+            .requestList()
+            .scrollDismissesKeyboard(.immediately)
+            .onChange(of: found) {
+                if let best = rows.first { proxy.scrollTo(best.id, anchor: .top) }
+            }
+        }
+    }
+    #endif
 
     private var rows: [Row] {
         let shown = showsAllArtists ? artists : Array(artists.prefix(3))

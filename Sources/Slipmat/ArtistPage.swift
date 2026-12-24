@@ -30,28 +30,31 @@ struct ArtistPage: View {
 
     private var heroHeight: CGFloat { artist.artwork == nil ? 250 : min(windowWidth * 1.02, 460) }
 
+    #if os(iOS)
+    private var list: some View {
+        SongTable(
+            id: songs.count, count: songs.count + 2,
+            row: { row in
+                switch row {
+                case 0: .view(id: "name", AnyView(name))
+                case 1: .view(id: "facts", AnyView(facts.padding(.horizontal, 16).background(Theme.background)))
+                default: .song(songs[row - 2])
+                }
+            },
+            startsBehindBar: true,
+            onScroll: { end in
+                if max(0, end) != scroll.bottom { scroll.bottom = max(0, end) }
+            })
+            .ignoresSafeArea()
+    }
+    #else
     private var list: some View {
         List {
-            Text(artist.name)
-                .font(.system(size: 36, weight: .heavy))
-                .foregroundStyle(.white)
-                .lineLimit(3)
-                .minimumScaleFactor(0.7)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: heroHeight, alignment: .bottom)
-                .background {
-                    LinearGradient(
-                        colors: [.clear, Theme.background.opacity(0.35), Theme.background],
-                        startPoint: UnitPoint(x: 0.5, y: 0.45), endPoint: .bottom)
-                }
+            name
                 .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { scroll.bottom = $0 }
                 .onDisappear { scroll.bottom = 0 }
-                .accessibilityAddTraits(.isHeader)
                 .requestRow(leading: 0, trailing: 0)
-            ArtistFacts(artist: artist)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            facts
                 .requestRow(background: Theme.background)
             ForEach(songs) { song in
                 SongRow(song: song)
@@ -61,7 +64,30 @@ struct ArtistPage: View {
         }
         .requestList()
         .contentMargins(.top, 0, for: .scrollContent)
-        .withoutTopBlur()
+    }
+    #endif
+
+    private var name: some View {
+        Text(artist.name)
+            .font(.system(size: 36, weight: .heavy))
+            .foregroundStyle(.white)
+            .lineLimit(3)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: heroHeight, alignment: .bottom)
+            .background {
+                LinearGradient(
+                    colors: [.clear, Theme.background.opacity(0.35), Theme.background],
+                    startPoint: UnitPoint(x: 0.5, y: 0.45), endPoint: .bottom)
+            }
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var facts: some View {
+        ArtistFacts(artist: artist)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
