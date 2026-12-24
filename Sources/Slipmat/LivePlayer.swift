@@ -23,6 +23,10 @@ import SkipFuse
             closeWhenSilent()
         }
     }
+    /// The track that the listener hears. The lock screen shows it in place of the event.
+    @ObservationIgnored var track: NowPlaying.Track? {
+        didSet { if track != oldValue, let event { load(event) } }
+    }
     @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored private var record = PlaybackReport()
     /// The artist has ended the event. The sound goes on until the stream runs out, because listeners are behind the
@@ -72,8 +76,8 @@ import SkipFuse
     private func load(_ event: Event) {
         self.event = event
         stream.open(
-            event.stream.absoluteString, title: event.title, artist: event.artist.name,
-            artwork: event.photo?.absoluteString)
+            event.stream.absoluteString, title: track?.title ?? event.title,
+            artist: track?.artists ?? event.artist.name, artwork: (track?.cover ?? event.photo)?.absoluteString)
     }
 
     /// Goes on with what is on air now, not where the listener paused.

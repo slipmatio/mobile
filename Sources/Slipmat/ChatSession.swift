@@ -557,6 +557,27 @@ import SwiftUI
             }
             let tick: Tick = try API.decode(value.json)
             live.hype.receive(tick.reactions, of: tick.eventId)
+        case "now_playing.published":
+            struct Update: Decodable {
+                let eventId: String
+                let entry: NowPlaying
+            }
+            let update: Update = try API.decode(value.json)
+            live.nowPlaying.receive(update.entry, of: update.eventId)
+        case "now_playing.deleted":
+            struct Update: Decodable {
+                let eventId: String
+                let entryId: String
+            }
+            let update: Update = try API.decode(value.json)
+            live.nowPlaying.remove(update.entryId, of: update.eventId)
+        case "chat.drop":
+            struct Update: Decodable {
+                let firedAtMs: Double
+            }
+            guard let chat, chat === live.chat else { return }
+            let update: Update = try API.decode(value.json)
+            live.receiveDrop(pressedAt: Date(timeIntervalSince1970: update.firedAtMs / 1000))
         case "event.status":
             struct Update: Decodable {
                 let payload: Event

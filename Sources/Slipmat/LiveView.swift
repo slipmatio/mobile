@@ -64,6 +64,10 @@ struct LiveView: View {
             FloatersView(floaters: live.hype.floaters)
                 .ignoresSafeArea()
         }
+        .overlay {
+            DropOverlay(drop: live.drop)
+                .ignoresSafeArea()
+        }
         .preferredColorScheme(.dark)
         .task(id: RequestSource(event: live.event, loadCount: chats.loadCount)) {
             if let event = live.event { await requests.follow(event) }
@@ -122,7 +126,8 @@ struct LiveView: View {
                     if !isWide {
                         VStack(spacing: 0) {
                             if !hidesStage, let artist = live.event?.artist {
-                                LiveArtistStrip(artist: artist, problem: $problem) { show(.eventArtist) }
+                                LiveStrip(live: live, artist: artist, problem: $problem, open: show)
+                                    .environment(\.windowWidth, geometry.size.width)
                             }
                         }
                         chat(isTyping: isTyping)
@@ -344,7 +349,7 @@ struct LiveView: View {
     }
 }
 
-/// The artist below the video.
+/// The first page of `LiveStrip`.
 struct LiveArtistStrip: View {
     @Environment(ChatSession.self) private var chats
     let artist: Event.Artist
@@ -382,9 +387,6 @@ struct LiveArtistStrip: View {
             FollowButton(artist: artist, problem: $problem)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Color.black.opacity(0.4))
-        .overlay(alignment: .bottom) { Color.white.opacity(0.08).frame(height: 1) }
     }
 }
 
@@ -450,6 +452,7 @@ struct LiveChatBar: View {
 /// The screens that the user opens from the chat of an event. The first one is not a chat.
 struct LiveScreens: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.windowWidth) private var windowWidth
     let first: ChatScreen
     let openChat: (ChatScreen) -> Void
     @State private var path: [ChatScreen] = []
@@ -471,13 +474,22 @@ struct LiveScreens: View {
                     ChatScreenView(screen: screen, path: [first] + path, open: open)
                 }
         }
-        .presentationDetents(first == .eventMenu && path.isEmpty ? [.height(LiveMenu.height)] : [.large])
+        .presentationDetents([detent])
         #if os(Android)
         // Skip draws the handle above the sheet.
         .presentationDragIndicator(.hidden)
         .tint(.white)
         #endif
         .preferredColorScheme(.dark)
+    }
+
+    private var detent: PresentationDetent {
+        guard path.isEmpty else { return .large }
+        return switch first {
+        case .eventMenu: .height(LiveMenu.height)
+        case .track: .height(LiveTrackView.height(windowWidth))
+        default: .large
+        }
     }
 
     private func open(_ screen: ChatScreen) {
@@ -529,6 +541,7 @@ struct LiveStage: View {
                 }
             }
             .animation(.easeInOut(duration: 0.5), value: live.stage)
+            DropTitle(drop: live.drop)
         }
         .clipped()
         #if !os(Android)

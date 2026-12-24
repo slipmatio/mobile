@@ -23,6 +23,8 @@ import SwiftUI
     private(set) var chatProblem: String?
     let hype = HypeStore()
     let heartbeat = LiveHeartbeat()
+    let nowPlaying: NowPlayingStore
+    let drop = Drop()
     @ObservationIgnored var join: ((_ slug: String) async throws -> Chat)?
     @ObservationIgnored private var chatSlug = ""
     /// The chat that goes on after the event is archived.
@@ -42,6 +44,7 @@ import SwiftUI
 
     init(api: API) {
         self.api = api
+        nowPlaying = NowPlayingStore(api: api)
         player.onChange = { [heartbeat] in heartbeat.beat(reports: true) }
     }
 
@@ -181,6 +184,7 @@ import SwiftUI
         let id = event?.isOnAir == true ? followedID : nil
         hype.follow(id)
         heartbeat.follow(id)
+        nowPlaying.follow(id)
     }
 }
 
@@ -190,6 +194,7 @@ extension LiveStore {
     func reconnected() {
         hype.subscribe()
         heartbeat.beat()
+        Task { await nowPlaying.load() }
         if case .failed = obstacle {
             retry()
         } else if let followedID {
@@ -217,6 +222,16 @@ extension LiveStore {
         // Only for "ended": a cancelled event can have the address too, but no redirect follows.
         if update.status == "ended", update.redirectUrl?.isEmpty == false { return }
         show(update)
+    }
+
+    /// The artist has pressed the button of the drop. The listener hears that moment later.
+    func receiveDrop(pressedAt time: Date) {
+        guard let id = followedID else { return }
+        let start = time + player.streamDelay - Drop.buildUp
+        Task {
+            try? await Task.sleep(for: .seconds(max(0, start.timeIntervalSinceNow)))
+            if id == followedID, player.isOn { drop.play() }
+        }
     }
 
     func redirect(from id: String, to address: String) {

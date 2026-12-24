@@ -30,19 +30,30 @@ struct MiniPlayer: View {
     private var isPaused: Bool { player.state == .paused }
 
     private func summary(of event: Event) -> some View {
-        HStack(spacing: 10) {
-            EventArtwork(url: event.photo, width: 34 * EventArtwork.ratio, height: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(event.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(status ?? event.artist.name)
-                    .font(.system(size: 12))
-                    .foregroundStyle(isInterrupted ? Theme.warning : Theme.preview)
+        // A problem is more important than the track.
+        let entry = status == nil ? live.nowPlaying.current : nil
+        return ZStack {
+            HStack(spacing: 10) {
+                if let track = entry?.track, track.cover != nil {
+                    TrackCover(track: track, side: 34)
+                } else {
+                    EventArtwork(url: event.photo, width: 34 * EventArtwork.ratio, height: 34)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry?.track.title ?? event.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text(status ?? entry?.track.artists ?? event.artist.name)
+                        .font(.system(size: 12))
+                        .foregroundStyle(isInterrupted ? Theme.warning : Theme.preview)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .transition(.opacity)
+            .id(entry?.id ?? event.id)
         }
+        .animation(.easeInOut(duration: 0.3), value: entry?.id)
         #if !os(Android)
         .contentShape(Rectangle())
         #endif

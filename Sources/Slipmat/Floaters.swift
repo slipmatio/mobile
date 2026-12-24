@@ -10,12 +10,14 @@ import SwiftUI
     private var ends: [Date] = []
     private static let steps = 24
 
-    private static let maxCount: Int = {
+    private static let maxCount = isSlowDevice ? 15 : 60
+
+    static let isSlowDevice: Bool = {
         #if os(Android)
         let device = ProcessInfo.processInfo
-        return device.processorCount <= 4 || device.physicalMemory <= 4 << 30 ? 15 : 60
+        return device.processorCount <= 4 || device.physicalMemory <= 4 << 30
         #else
-        return 60
+        return false
         #endif
     }()
 
