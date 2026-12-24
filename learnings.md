@@ -382,3 +382,16 @@ A transpiled class with a Kotlin superclass needs its own `init` that calls `sup
 
 Seen with an HLS stream that has several qualities. With one quality, the picture is correct. The
 likely cause is the video decoder of the emulator. Not checked on a real phone.
+
+## Android: `statusBarHidden` does nothing on a full-screen cover
+
+The cover is a window of its own, and Skip changes only the window of the activity. Hide the bars of
+the `DialogWindowProvider` above `LocalView.current`: see `SystemBars`.
+
+In Kotlin code, write `WindowInsetsCompat.Type` with its full package name. Otherwise Skip reads
+`Type` as Swift, and the build fails with "Unresolved reference 'companionObjectInstance'".
+
+## Android: a view keeps its empty space after a rotation
+
+`.frame(maxHeight: isWide ? .infinity : nil)` keeps the large height when the value goes back to
+`nil`. Give `.frame(height:)` a number in both cases.

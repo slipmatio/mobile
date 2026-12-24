@@ -21,7 +21,12 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -49,6 +54,8 @@ final class StreamPlayer {
     private let retries = Handler(Looper.getMainLooper())
     private let deadline = Handler(Looper.getMainLooper())
     private var isWaiting = false
+    /// The stream ends soon. Loading it again would repeat its last seconds.
+    var isOver = false
 
     private var context: Context { ProcessInfo.processInfo.androidContext }
     private var service: Intent { Intent(context, PlaybackService.self.java) }
@@ -136,7 +143,7 @@ final class StreamPlayer {
 
     // SKIP @nobridge
     func goLive() {
-        guard player.playWhenReady else { return }
+        guard player.playWhenReady, !isOver else { return }
         player.seekToDefaultPosition()
         player.prepare()
     }
@@ -227,6 +234,25 @@ struct VideoComposer: ContentComposer {
         ContentFrame(
             player: stream.player, modifier: context.modifier.fillMaxSize().keepScreenOn(),
             surfaceType: SURFACE_TYPE_TEXTURE_VIEW)
+    }
+}
+
+/// Hides the bars of the system. `statusBarHidden` cannot do it on a full-screen cover, which is a window of its own.
+struct SystemBars: ContentComposer {
+    let isHidden: Bool
+
+    @Composable func Compose(context: ComposeContext) {
+        let view = LocalView.current
+        DisposableEffect(isHidden) {
+            if let window = (view.parent as? DialogWindowProvider)?.window {
+                let bars = WindowCompat.getInsetsController(window, view)
+                bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                // The full name, because Skip reads `Type` as the type of a Swift type.
+                let all = androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                if isHidden { bars.hide(all) } else { bars.show(all) }
+            }
+            onDispose {}
+        }
     }
 }
 #endif

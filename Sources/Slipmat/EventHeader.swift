@@ -5,7 +5,7 @@ import SwiftUI
 struct EventHeader: View {
     @Environment(EventStore.self) private var events
     @Environment(RequestStore.self) private var requests
-    @Environment(LivePlayer.self) private var player
+    @Environment(LiveStore.self) private var live
     @Environment(\.openURL) private var openURL
     @ScaledMetric private var textScale: CGFloat = 1
     let event: Event
@@ -51,7 +51,7 @@ struct EventHeader: View {
 
     private var summary: some View {
         Button {
-            player.open(event, openURL: openURL)
+            live.open(event, openURL: openURL)
         } label: {
             HStack(spacing: 12) {
                 EventArtwork(url: event.photo, width: 83, height: 52)
@@ -142,7 +142,7 @@ struct EventHeader: View {
 
     private var joinButton: some View {
         Button {
-            player.open(event, openURL: openURL)
+            live.open(event, openURL: openURL)
         } label: {
             Text("Join now")
                 .font(font(15, .semibold))

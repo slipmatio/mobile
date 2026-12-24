@@ -1,22 +1,25 @@
 import SwiftUI
 
-/// The player while the live page is closed. A tap on the event opens the page.
+/// The event while the live page is closed. A tap opens the page.
 struct MiniPlayer: View {
+    @Environment(LiveStore.self) private var live
     @Environment(LivePlayer.self) private var player
 
     var body: some View {
-        if let event = player.event {
+        if let event = live.event {
             HStack(spacing: 0) {
                 Button {
-                    player.isPageOpen = true
+                    live.isPageOpen = true
                 } label: {
                     summary(of: event)
                 }
                 .buttonStyle(.plain)
-                button(isPaused ? "play.fill" : "pause.fill", size: 19, label: isPaused ? "Play" : "Pause") {
-                    if isPaused { player.play() } else { player.pause() }
+                if player.event != nil {
+                    button(isPaused ? "play.fill" : "pause.fill", size: 19, label: isPaused ? "Play" : "Pause") {
+                        if isPaused { player.play() } else { player.pause() }
+                    }
                 }
-                button("xmark", size: 15, label: "Stop listening") { player.close() }
+                button("xmark", size: 15, label: "Leave the event") { live.leave() }
                     .opacity(0.7)
             }
             .padding(.leading, 12)
@@ -35,7 +38,7 @@ struct MiniPlayer: View {
                     .foregroundStyle(.white)
                 Text(status ?? event.artist.name)
                     .font(.system(size: 12))
-                    .foregroundStyle(player.state == .reconnecting ? Theme.warning : Theme.preview)
+                    .foregroundStyle(isInterrupted ? Theme.warning : Theme.preview)
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -45,11 +48,23 @@ struct MiniPlayer: View {
         #endif
     }
 
+    private var isInterrupted: Bool {
+        live.stage == .hold || live.stage == .video && player.state == .reconnecting
+    }
+
     private var status: String? {
-        switch player.state {
-        case .loading: "Connecting…"
-        case .reconnecting: "Reconnecting…"
-        case .playing, .paused: nil
+        switch live.stage {
+        case .joining: "Connecting…"
+        case .warmup: "Starts soon"
+        case .hold: "Technical hold"
+        case .ended: "The event has ended"
+        case .refused, .failed: "Could not join"
+        case .video:
+            switch player.state {
+            case .loading: "Connecting…"
+            case .reconnecting: "Reconnecting…"
+            case .playing, .paused: nil
+            }
         }
     }
 
@@ -108,13 +123,13 @@ extension View {
 }
 
 struct MiniPlayerCard: View {
-    @Environment(LivePlayer.self) private var player
+    @Environment(LiveStore.self) private var live
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16)
         // The stack is always there, so that the card can fade in and out.
         ZStack {
-            if player.event != nil {
+            if live.event != nil {
                 MiniPlayer()
                     .frame(height: 58)
                     .background(Theme.panel)
@@ -126,6 +141,6 @@ struct MiniPlayerCard: View {
                     .id("player")
             }
         }
-        .animation(.default, value: player.event == nil)
+        .animation(.default, value: live.event == nil)
     }
 }

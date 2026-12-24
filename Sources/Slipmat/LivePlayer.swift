@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import SkipFuse
-import SwiftUI
 
 /// Plays the stream of one event for the whole app. Views only show it, so no screen can stop the sound.
 @MainActor @Observable final class LivePlayer {
@@ -13,20 +12,29 @@ import SwiftUI
 
     static let shared = LivePlayer()
 
-    /// `nil` while the player is closed.
+    /// `nil` while the player is closed. Only a copy from the start: `LiveStore` has the current one.
     private(set) var event: Event?
     private(set) var state = State.loading {
         didSet {
             guard state != oldValue else { return }
             Log.info("Player: \(state)\(state == .playing ? ", \(streamDelay) s behind the artist" : "")")
+            closeWhenSilent()
         }
     }
-    /// The live page covers the app.
-    var isPageOpen = false
+    /// The artist has ended the event. The sound goes on until the stream runs out, because listeners are behind the
+    /// artist.
+    var isOver = false {
+        didSet {
+            guard isOver != oldValue else { return }
+            stream.isOver = isOver
+            closeWhenSilent()
+        }
+    }
     /// Made for the first event, because it takes time.
     @ObservationIgnored private(set) lazy var stream: StreamPlayer = StreamPlayer { isPlaying, isWaiting in
         Task { @MainActor in LivePlayer.shared.receive(isPlaying: isPlaying, isWaiting: isWaiting) }
     }
+    @ObservationIgnored private var closing: Task<Void, Never>?
 
     /// How far the sound is behind the artist, in seconds. It changes while the stream plays.
     var streamDelay: TimeInterval {
@@ -34,24 +42,22 @@ import SwiftUI
         return delay
     }
 
-    /// Plays the event. An artist has one stream, so the sound goes on if the last event had the same artist.
     func start(_ event: Event) {
-        if event.artist.slug != self.event?.artist.slug { state = .loading }
+        state = .loading
+        load(event)
+        stream.play()
+    }
+
+    /// Goes on with another event of the same artist. An artist has one stream, so the sound does not change.
+    func follow(_ event: Event) {
+        if event.id != self.event?.id { load(event) }
+    }
+
+    private func load(_ event: Event) {
         self.event = event
         stream.open(
             event.stream.absoluteString, title: event.title, artist: event.artist.name,
             artwork: event.photo?.absoluteString)
-        stream.play()
-    }
-
-    /// Opens the live page, or else the website.
-    func open(_ event: Event, openURL: OpenURLAction) {
-        guard event.opensInApp else {
-            openURL(event.page)
-            return
-        }
-        start(event)
-        isPageOpen = true
     }
 
     /// Goes on with what is on air now, not where the listener paused.
@@ -67,8 +73,19 @@ import SwiftUI
     func close() {
         guard event != nil else { return }
         event = nil
-        isPageOpen = false
+        isOver = false
         stream.close()
+        state = .loading
+    }
+
+    private func closeWhenSilent() {
+        closing?.cancel()
+        guard isOver, state != .playing else { return }
+        closing = Task {
+            // A short gap in the network is not the end of the stream.
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { close() }
+        }
     }
 
     private func receive(isPlaying: Bool, isWaiting: Bool) {

@@ -5,6 +5,9 @@ struct Event: Decodable, Identifiable, Equatable {
     struct Artist: Decodable, Equatable {
         let name: String
         let slug: String
+        var photoUrl: String?
+
+        var photo: URL? { URL(web: photoUrl) }
     }
 
     struct Interest: Decodable, Equatable {
@@ -31,14 +34,23 @@ struct Event: Decodable, Identifiable, Equatable {
     /// Only if listeners need a ticket.
     var ticketPrice: Price?
     var interest: Interest?
+    // Only in the status of one event.
+    /// The artist fixes a problem, and the show goes on after it.
+    var technicalHold: Bool?
+    var technicalHoldReason: String?
+    /// Where the artist sends the listeners at the end. A path on the website, or empty.
+    var redirectUrl: String?
 
     var photo: URL? { URL(web: photoUrl) }
     var page: URL { API.site.appending(path: absoluteUrl) }
     var stream: URL { API.streams.appending(path: "hls/2/\(artist.slug).m3u8") }
     var isWarmup: Bool { status == "warmup" }
     /// Listeners can join it.
-    var isOnAir: Bool { isWarmup || status == "live" }
-    /// The app cannot check a ticket, so listeners join those events on the website.
+    var isOnAir: Bool { isWarmup || isLive }
+    var isLive: Bool { status == "live" }
+    var isCancelled: Bool { status == "cancelled" }
+    var isOver: Bool { isCancelled || status == "ended" || status == "archived" }
+    /// The website sells the tickets, so listeners join those events there.
     var opensInApp: Bool { isOnAir && ticketPrice == nil }
 
     /// Lists of events show it. The live list of the API has the same rule.

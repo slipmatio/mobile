@@ -187,7 +187,7 @@ struct UpcomingHeading: View {
 /// A live event, or the next one if nothing is live.
 struct EventCard: View {
     @Environment(EventStore.self) private var events
-    @Environment(LivePlayer.self) private var player
+    @Environment(LiveStore.self) private var live
     @Environment(\.openURL) private var openURL
     @ScaledMetric private var textScale: CGFloat = 1
     let event: Event
@@ -197,7 +197,7 @@ struct EventCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 24)
         return Button {
-            player.open(event, openURL: openURL)
+            live.open(event, openURL: openURL)
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 artwork
@@ -414,7 +414,7 @@ struct EmptyEventsView: View {
 
     @ViewBuilder private var content: some View {
         if let problem = events.problem {
-            message("Could not load the events", problem, symbol: "exclamationmark.circle.fill") {
+            Notice("Could not load the events", problem, symbol: "exclamationmark.circle.fill") {
                 Button {
                     events.refresh()
                 } label: {
@@ -427,7 +427,7 @@ struct EmptyEventsView: View {
                 .padding(.top, 12)
             }
         } else if events.isLoaded {
-            message(
+            Notice(
                 "No live events right now", "Nothing scheduled in the next \(EventStore.upcomingDays) days.",
                 symbol: "waveform") {}
         } else {
@@ -437,34 +437,6 @@ struct EmptyEventsView: View {
                     try? await Task.sleep(for: .milliseconds(350))
                     isSlow = true
                 }
-        }
-    }
-
-    private func message(
-        _ title: String, _ text: String, symbol: String, @ViewBuilder button: () -> some View
-    ) -> some View {
-        VStack(spacing: 8) {
-            ZStack {
-                ForEach(1..<4) { ring in
-                    Circle()
-                        .stroke(Theme.accent.opacity(0.32 / Double(ring)), lineWidth: 1)
-                        .frame(width: 104 + CGFloat(ring) * 40, height: 104 + CGFloat(ring) * 40)
-                }
-                LinearGradient(
-                    colors: [Theme.accent.opacity(0.4), Theme.accent.opacity(0.08)], startPoint: .top, endPoint: .bottom)
-                    .frame(width: 104, height: 104)
-                    .clipShape(Circle())
-                Symbol(symbol, size: 40)
-                    .foregroundStyle(Theme.link)
-            }
-            .padding(.bottom, 14)
-            .accessibilityHidden(true)
-            Text(title)
-                .font(.title2.bold())
-                .foregroundStyle(.white)
-            Text(text)
-                .foregroundStyle(Theme.muted)
-            button()
         }
     }
 }

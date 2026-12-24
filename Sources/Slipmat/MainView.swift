@@ -12,7 +12,6 @@ struct MainView: View {
     let api: API
     @State var chats: ChatSession
     @State private var push = Push.shared
-    @State private var player = LivePlayer.shared
     #if os(iOS)
     @Namespace private var namespace
     #endif
@@ -37,7 +36,7 @@ struct MainView: View {
         }
         #if os(iOS)
         .miniPlayerAccessory(
-            isVisible: player.event != nil && (tab != .chat || chatPath.isEmpty), namespace: namespace)
+            isVisible: chats.live.event != nil && (tab != .chat || chatPath.isEmpty), namespace: namespace)
         #endif
         .tint(Theme.accent)
         #if os(Android)
@@ -52,7 +51,8 @@ struct MainView: View {
         .environment(chats)
         .environment(chats.events)
         .environment(chats.requests)
-        .environment(player)
+        .environment(chats.live)
+        .environment(LivePlayer.shared)
         .environment(\.windowWidth, width)
         // Android cuts a long text without an ellipsis if this is not set.
         .truncationMode(.tail)
@@ -62,14 +62,17 @@ struct MainView: View {
         } message: {
             Text(chats.events.rsvpProblem ?? "")
         }
-        .fullScreenCover(isPresented: $player.isPageOpen) {
-            LiveView(player: player)
+        .fullScreenCover(isPresented: isLivePageOpen, onDismiss: chats.live.pageClosed) {
+            LiveView(live: chats.live)
                 #if os(iOS)
                 .zoomsFromMiniPlayer(namespace: namespace)
                 #endif
         }
         .task(id: scenePhase == .background) {
             if scenePhase != .background { await chats.events.run() }
+        }
+        .onChange(of: chats.live.nextChatSlug) {
+            if chats.live.isPageOpen, let chat = chats.live.nextChatSlug.flatMap(chats.chat) { show(chat) }
         }
         .onChange(of: tab) {
             if tab == .events { chats.events.refresh() }
@@ -108,11 +111,7 @@ struct MainView: View {
     private func openTapped() {
         guard let tap = push.tapped else { return }
         if let chat = tap.chatSlug.flatMap(chats.chat) {
-            Keyboard.close()
-            focus.close()
-            player.isPageOpen = false
-            tab = .chat
-            chatPath = [.chat(chat)]
+            show(chat)
         } else if tap.chatSlug == nil || chats.isConnected {
             if let page = tap.page { openURL(page) }
         } else {
@@ -120,6 +119,18 @@ struct MainView: View {
         }
         push.tapped = nil
         if let id = tap.notificationID { push.markRead(id, api) }
+    }
+
+    private func show(_ chat: Chat) {
+        Keyboard.close()
+        focus.close()
+        chats.live.isPageOpen = false
+        tab = .chat
+        chatPath = [.chat(chat)]
+    }
+
+    private var isLivePageOpen: Binding<Bool> {
+        Binding(get: { chats.live.isPageOpen }, set: { chats.live.isPageOpen = $0 })
     }
 
     private var hasRSVPProblem: Binding<Bool> {

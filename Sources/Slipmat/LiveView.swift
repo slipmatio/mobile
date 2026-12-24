@@ -1,30 +1,82 @@
 import SwiftUI
 
-/// The page of the event that plays. It only shows the player, so the sound goes on when it closes.
+/// The page of the event that the user has joined. It only shows the player, so the sound goes on when it closes.
 struct LiveView: View {
-    let player: LivePlayer
+    let live: LiveStore
+    private let player = LivePlayer.shared
+    @Environment(\.openURL) private var openURL
+    /// The title over a video on the full screen.
+    @State private var showsTitle = true
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let event = player.event {
-                titleBar(event)
-                LiveVideo(stream: player.stream)
-                    .overlay { status }
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.black)
+        GeometryReader { geometry in
+            let isWide = geometry.size.width > geometry.size.height
+            ZStack {
+                switch live.stage {
+                case .refused, .failed: refusalPage
+                default: page(geometry, isWide: isWide)
+                }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { backdrop }
+            .environment(\.windowWidth, geometry.size.width)
+            #if os(Android)
+            .background { ComposeView { SystemBars(isHidden: isWide) } }
+            #else
+            .statusBarHidden(isWide)
+            .persistentSystemOverlays(isWide ? .hidden : .automatic)
+            #endif
+            .task(id: "\(isWide) \(showsTitle)") {
+                guard isWide, showsTitle else { return }
+                try? await Task.sleep(for: .seconds(4))
+                if !Task.isCancelled { withAnimation { showsTitle = false } }
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
     }
 
-    private func titleBar(_ event: Event) -> some View {
+    // The stacks around the video are always there. Skip makes the video again if a view before it comes or goes.
+    private func page(_ geometry: GeometryProxy, isWide: Bool) -> some View {
+        let insets = geometry.safeAreaInsets
+        // In both cases a number: Android keeps the space of a `maxHeight` after it is gone.
+        let height = isWide ? geometry.size.height + insets.top + insets.bottom : geometry.size.width * 9 / 16
+        return VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if !isWide { titleBar }
+            }
+            LiveStage(live: live, player: player)
+                .frame(height: height)
+                .frame(maxWidth: .infinity)
+                .onTapGesture {
+                    if isWide { withAnimation { showsTitle.toggle() } }
+                }
+                .overlay(alignment: .top) {
+                    if isWide, showsTitle || live.stage != .video {
+                        titleBar
+                            .padding(.top, insets.top)
+                            .padding(.leading, insets.leading)
+                            .padding(.trailing, insets.trailing)
+                            .padding(.bottom, 24)
+                            .background {
+                                LinearGradient(
+                                    colors: [.black.opacity(0.75), .clear], startPoint: .top, endPoint: .bottom)
+                            }
+                    }
+                }
+            VStack(spacing: 0) {
+                if !isWide {
+                    if let artist = live.event?.artist { strip(artist) }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .ignoresSafeArea(edges: isWide ? .all : [])
+    }
+
+    private var titleBar: some View {
         HStack(spacing: 12) {
             Button {
-                player.isPageOpen = false
+                live.isPageOpen = false
             } label: {
                 Symbol("chevron.down", size: 17)
                     .foregroundStyle(.white)
@@ -33,26 +85,174 @@ struct LiveView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
-            VStack(alignment: .leading, spacing: 1) {
-                Text(event.title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(event.artist.name)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.preview)
-            }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(live.event?.title ?? "")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            airStatus
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
     }
 
-    /// Why the video does not move.
-    @ViewBuilder private var status: some View {
+    @ViewBuilder private var airStatus: some View {
+        switch live.stage {
+        case .warmup:
+            LiveBadge(isWarmup: true, font: .system(size: 11, weight: .heavy))
+        case .hold:
+            Text("ON HOLD")
+                .font(.system(size: 11, weight: .heavy))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Theme.warning)
+                .clipShape(Capsule())
+        case .video:
+            if let start = live.event?.startTime {
+                HStack(spacing: 7) {
+                    LiveBars()
+                    Ticking(since: start) { now in
+                        Text(Self.airTime(since: start, now))
+                            .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    }
+                }
+                .foregroundStyle(Color(hex: 0xFF5C7C))
+                .accessibilityLabel("Time on air")
+            } else {
+                LiveBadge(isWarmup: live.event?.isWarmup == true, font: .system(size: 11, weight: .heavy))
+            }
+        case .joining, .ended, .refused, .failed:
+            EmptyView()
+        }
+    }
+
+    private static func airTime(since start: Date, _ now: Date) -> String {
+        let time = Duration.seconds(max(0, Int(now.timeIntervalSince(start))))
+        return time.formatted(.time(pattern: time < .seconds(3600) ? .minuteSecond : .hourMinuteSecond))
+    }
+
+    private func strip(_ artist: Event.Artist) -> some View {
+        HStack(spacing: 12) {
+            Avatar(
+                photoURL: artist.photo, initials: Avatar.initials(of: artist.name), colorKey: artist.slug, size: 44)
+            Text(artist.name)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.black.opacity(0.4))
+        .overlay(alignment: .bottom) { Color.white.opacity(0.08).frame(height: 1) }
+    }
+
+    private var backdrop: some View {
+        ZStack {
+            Theme.background
+            if let event = live.event {
+                // Quiet, because the chat lies over it.
+                EventBackdrop(event: event, zoom: 3.6)
+                    .opacity(0.4)
+            }
+        }
+        .clipped()
+        .ignoresSafeArea()
+    }
+
+    private var refusalPage: some View {
+        VStack(spacing: 0) {
+            titleBar
+            VStack(spacing: 0) {
+                switch live.stage {
+                case .refused(.ticket):
+                    Notice(
+                        "Get a ticket to join", "This event is only for ticket holders. Listen to it on the website.",
+                        symbol: "lock.fill"
+                    ) {
+                        button("Open website") { openURL(live.page) }
+                    }
+                case .failed(let problem):
+                    Notice("Could not join the event", problem, symbol: "exclamationmark.circle.fill") {
+                        button("Try again") { live.retry() }
+                    }
+                default:
+                    Notice(
+                        "This event is not available", "It is over, or you do not have access to it.",
+                        symbol: "lock.fill"
+                    ) {
+                        button("Close") { live.isPageOpen = false }
+                    }
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func button(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.white)
+                .eventButton(isWide: false, color: Theme.accent, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 12)
+    }
+}
+
+/// The video, or what the listener sees in its place.
+struct LiveStage: View {
+    let live: LiveStore
+    let player: LivePlayer
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if player.event != nil { LiveVideo(stream: player.stream) }
+            // Each child has an ID, because Skip fades the children of a stack only then.
+            ZStack {
+                switch live.stage {
+                case .joining:
+                    waiting("Connecting…")
+                        .background { photo }
+                        .transition(.opacity)
+                        .id("joining")
+                case .warmup:
+                    warmup
+                        .transition(.opacity)
+                        .id("warmup")
+                case .video:
+                    playback
+                        .transition(.opacity)
+                        .id("playback")
+                case .hold:
+                    hold
+                        .transition(.opacity)
+                        .id("hold")
+                case .ended:
+                    ended
+                        .transition(.opacity)
+                        .id("ended")
+                case .refused, .failed:
+                    EmptyView()
+                }
+            }
+            .animation(.easeInOut(duration: 0.5), value: live.stage)
+        }
+        .clipped()
+        #if !os(Android)
+        .contentShape(Rectangle())
+        #endif
+    }
+
+    @ViewBuilder private var playback: some View {
         switch player.state {
         case .playing:
-            EmptyView()
+            Color.clear
         case .paused:
             Button {
                 player.play()
@@ -65,17 +265,150 @@ struct LiveView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Play")
-        case .loading, .reconnecting:
-            VStack(spacing: 10) {
-                ProgressView()
-                    .tint(.white)
-                Text(player.state == .loading ? "Connecting…" : "Reconnecting…")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.white)
-            }
-            .padding(18)
-            .background(Color.black.opacity(0.55))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+        case .loading:
+            waiting("Connecting…")
+        case .reconnecting:
+            waiting("Reconnecting…")
         }
+    }
+
+    private func waiting(_ text: String) -> some View {
+        VStack(spacing: 10) {
+            ProgressView()
+                .tint(.white)
+            Text(text)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.white)
+        }
+        .padding(18)
+        .background(Color.black.opacity(0.55))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var warmup: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let event = live.event {
+                Ticking(since: event.scheduledTime ?? .now) { now in
+                    Text(event.scheduledTime == nil ? "Starting soon" : event.startsAt(now))
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                Text("The music starts here by itself.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color(hex: 0xD0DBEA))
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .background {
+            ZStack {
+                photo
+                LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+            }
+        }
+    }
+
+    private var hold: some View {
+        VStack(spacing: 8) {
+            Symbol("exclamationmark.triangle.fill", size: 26)
+                .foregroundStyle(.black)
+                .frame(width: 48, height: 48)
+                .background(Theme.warning)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .accessibilityHidden(true)
+            Text("Technical hold")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.top, 4)
+            Text(reason)
+                .font(.system(size: 15))
+                .foregroundStyle(Color(hex: 0xE8DCC4))
+                .lineLimit(4)
+                .minimumScaleFactor(0.8)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            LinearGradient(
+                colors: [Color(hex: 0x3A2A0A), Color(hex: 0x14100A)], startPoint: .top, endPoint: .bottom))
+        .overlay(alignment: .bottom) { Theme.warning.frame(height: 2) }
+    }
+
+    private var reason: String {
+        guard let reason = live.event?.technicalHoldReason, !reason.isEmpty else {
+            return "The artist is fixing a technical issue. The show will continue shortly."
+        }
+        return reason
+    }
+
+    private var ended: some View {
+        VStack(spacing: 6) {
+            if let event = live.event {
+                Text(event.isCancelled ? "This event was cancelled" : "Thanks for listening")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(.white)
+                Text("\(event.title) by \(event.artist.name)")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.preview)
+                    .lineLimit(2)
+            }
+            // The sound stops seconds after the artist does.
+            if player.event != nil, player.state == .playing {
+                HStack(spacing: 7) {
+                    LiveBars()
+                    Text("Playing the last moments")
+                        .font(.system(size: 13, weight: .medium))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.14))
+                .clipShape(Capsule())
+                .padding(.top, 8)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            if let event = live.event { EventBackdrop(event: event) }
+        }
+    }
+
+    private var photo: some View {
+        Color.black
+            .overlay {
+                if let url = live.event?.photo {
+                    RemotePhoto(url: url, maxPixels: 1200)
+                        .allowsHitTesting(false)
+                }
+            }
+            .clipped()
+    }
+}
+
+/// Makes its content again each second after `date`. Skip has no `TimelineView`.
+struct Ticking<Content: View>: View {
+    let date: Date
+    let content: (Date) -> Content
+    @State private var now = Date.now
+
+    init(since date: Date, @ViewBuilder content: @escaping (Date) -> Content) {
+        self.date = date
+        self.content = content
+    }
+
+    var body: some View {
+        content(now)
+            .task(id: date) {
+                while !Task.isCancelled {
+                    now = .now
+                    let part = now.timeIntervalSince(date).truncatingRemainder(dividingBy: 1)
+                    try? await Task.sleep(for: .seconds(part < 0 ? -part : 1 - part))
+                }
+            }
     }
 }

@@ -12,6 +12,7 @@ import SwiftUI
     private(set) var account: Account
     let events: EventStore
     let requests: RequestStore
+    let live: LiveStore
     let notificationSettings: NotificationSettings
     private(set) var isConnected = false
     private(set) var pinnedSlugs: [String] = [] { didSet { store.save(pins: pinnedSlugs) } }
@@ -41,6 +42,7 @@ import SwiftUI
         self.account = account
         events = EventStore(api: api)
         requests = RequestStore(api: api, pid: account.pid)
+        live = LiveStore(api: api)
         notificationSettings = NotificationSettings(api: api)
         self.store = store
         requests.send = { [weak self] frame in
@@ -396,6 +398,7 @@ import SwiftUI
         isConnected = true
         self.socket = socket
         requests.reconnected()
+        live.reconnected()
         onConnect()
 
         lastFrameAt = .now
@@ -497,6 +500,29 @@ import SwiftUI
             }
             let update: Update = try API.decode(value.json)
             events.receive(update.payload)
+            live.receive(update.payload)
+        case "event.redirect":
+            struct Update: Decodable {
+                struct Payload: Decodable {
+                    let eventId: String
+                    let url: String
+                }
+
+                let payload: Payload
+            }
+            let update: Update = try API.decode(value.json)
+            live.redirect(from: update.payload.eventId, to: update.payload.url)
+        case "event.archived":
+            struct Update: Decodable {
+                struct Payload: Decodable {
+                    let eventId: String
+                    let redirectChannelSlug: String?
+                }
+
+                let payload: Payload
+            }
+            let update: Update = try API.decode(value.json)
+            live.archive(update.payload.eventId, chatSlug: update.payload.redirectChannelSlug)
         case "notification.settings_update":
             try notificationSettings.receive(value.json)
         case let event where event.hasPrefix("songrequest."):

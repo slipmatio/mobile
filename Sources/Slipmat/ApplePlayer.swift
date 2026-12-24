@@ -11,6 +11,8 @@ import SwiftUI
     private var url: URL?
     private var info: [String: Any] = [:]
     private var wantsToPlay = false
+    /// The stream ends soon. Loading it again would repeat its last seconds.
+    var isOver = false
     /// Another app has the sound, for example a phone call.
     private var isInterrupted = false
     private var statusObservation: NSKeyValueObservation?
@@ -118,7 +120,7 @@ import SwiftUI
         for attempt in 1...100 {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
-            if player.currentItem?.status == .failed || attempt % 5 == 0 {
+            if !isOver, player.currentItem?.status == .failed || attempt % 5 == 0 {
                 load()
                 player.play()
             }
@@ -168,13 +170,12 @@ import SwiftUI
         }
     }
 
-    /// The controls use `LivePlayer`, so that closing also closes the mini player.
     private func addCommands() {
         let commands = nowPlaying.remoteCommandCenter
         add(commands.playCommand) { $0.play() }
         add(commands.pauseCommand) { $0.pause() }
         add(commands.togglePlayPauseCommand) { $0.state == .paused ? $0.play() : $0.pause() }
-        add(commands.stopCommand) { $0.close() }
+        add(commands.stopCommand) { $0.pause() }
         for command in [
             commands.changePlaybackPositionCommand, commands.skipForwardCommand, commands.skipBackwardCommand,
             commands.seekForwardCommand, commands.seekBackwardCommand, commands.nextTrackCommand,
