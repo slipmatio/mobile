@@ -35,7 +35,6 @@ struct SongPreview: Decodable {
     let artists: [String]?
     let albumTitle: String?
     let releaseYear: Int?
-    let imageUrl: String?
     let links: [ServiceLink]?
 }
 
@@ -43,7 +42,6 @@ struct ReleasePreview: Decodable {
     let title: String
     let artistNames: [String]?
     let releaseYear: Int?
-    let imageUrl: String?
     let links: [ServiceLink]?
 }
 
@@ -51,7 +49,6 @@ struct ArtistPreview: Decodable {
     let name: String
     let genres: [String]?
     let country: String?
-    let imageUrl: String?
     let slipmatUrl: String?
     let links: [ServiceLink]?
 }
@@ -81,6 +78,9 @@ struct LinkCard: Equatable {
     /// Less important than `detail`, such as the album and the year of a song.
     var note = ""
     var site: String?
+    /// Only of music.
+    var artwork: Artwork?
+    /// The photo of a person, or the picture of a page or a video.
     var image: URL?
     var url: URL?
     var links: [ServiceLink] = []
@@ -154,9 +154,9 @@ extension ChatMessage {
 
 /// The links of a message as the API describes them.
 struct LinkPreviews: Decodable {
-    let songPreviews: [SongPreview]?
-    let releasePreviews: [ReleasePreview]?
-    let artistPreviews: [ArtistPreview]?
+    let songPreviews: [Pictured<SongPreview>]?
+    let releasePreviews: [Pictured<ReleasePreview>]?
+    let artistPreviews: [Pictured<ArtistPreview>]?
     let communityPreviews: [MemberPreview]?
     let urlPreviews: [PagePreview]?
 
@@ -167,20 +167,20 @@ struct LinkPreviews: Decodable {
             let album = song.albumTitle == song.title ? nil : song.albumTitle
             cards.append(LinkCard(
                 style: .music, title: song.title, detail: Self.list(song.artists),
-                note: Self.facts(album, song.releaseYear.map { String($0) }), image: URL(web: song.imageUrl),
+                note: Self.facts(album, song.releaseYear.map { String($0) }), artwork: song.artwork,
                 url: URL(web: song.queryUrl), links: song.links ?? []))
         }
         for release in releasePreviews ?? [] {
             cards.append(LinkCard(
                 style: .music, title: release.title, detail: Self.list(release.artistNames),
-                note: Self.facts(release.releaseYear.map { String($0) }), image: URL(web: release.imageUrl),
+                note: Self.facts(release.releaseYear.map { String($0) }), artwork: release.artwork,
                 links: release.links ?? []))
         }
         for artist in artistPreviews ?? [] {
             let country = artist.country.flatMap { Locale.current.localizedString(forRegionCode: $0) }
             cards.append(LinkCard(
                 style: .music, title: artist.name, detail: Self.list(artist.genres.map { Array($0.prefix(3)) }),
-                note: Self.facts(country), image: URL(web: artist.imageUrl), url: URL(web: artist.slipmatUrl),
+                note: Self.facts(country), artwork: artist.artwork, url: URL(web: artist.slipmatUrl),
                 links: artist.links ?? []))
         }
         for member in communityPreviews ?? [] {

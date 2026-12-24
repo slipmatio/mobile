@@ -9,6 +9,8 @@ build:
         - 'implementation("androidx.media3:media3-exoplayer-hls:1.11.2")'
         - 'implementation("androidx.media3:media3-session:1.11.2")'
         - 'implementation("androidx.media3:media3-ui-compose:1.11.2")'
+        # The image loader of Skip, for `PhotoCache`.
+        - 'implementation("io.coil-kt.coil3:coil:3.4.0")'
 
 # this is a natively-compiled Skip Fuse module
 skip:

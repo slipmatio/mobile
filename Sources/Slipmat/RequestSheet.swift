@@ -354,32 +354,17 @@ struct RequestButtonLabel: View {
     }
 }
 
-/// The cover as light behind the sheet.
+/// The color of the cover as light behind the sheet.
 struct SheetBackdrop: View {
-    @Environment(\.windowWidth) private var windowWidth
     let song: Song
-    private static let side: CGFloat = 90
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Theme.background
-            ZStack {
-                CoverPlaceholder(key: song.colorKey, side: Self.side)
-                if let url = song.artwork?.url(.row) { RemotePhoto(url: url, maxPixels: 180) }
-            }
-            .frame(width: Self.side, height: Self.side)
-            .clipped()
-            // Small, then blurred, then scaled up: a large blur is slow.
-            .blur(radius: 14)
-            .saturation(1.4)
-            .scaleEffect(windowWidth / Self.side * 3.4)
-            .frame(width: windowWidth, height: windowWidth)
-            .allowsHitTesting(false)
+        ZStack {
+            Theme.coverColor(song.artwork, key: song.colorKey)
             LinearGradient(
-                colors: [Theme.background.opacity(0.5), Theme.background.opacity(0.92)], startPoint: .top,
+                colors: [Theme.background.opacity(0.45), Theme.background.opacity(0.92)], startPoint: .top,
                 endPoint: .bottom)
         }
-        .clipped()
         .ignoresSafeArea()
         .accessibilityHidden(true)
     }

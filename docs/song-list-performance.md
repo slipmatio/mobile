@@ -19,18 +19,18 @@ All paths are in `Sources/Slipmat/`.
 1. **Each row is expensive to make.** SwiftUI builds and measures a new tree of views for each row
    that comes on screen. A row has up to two buttons, a cover with a clip shape and a border, an
    image task and a height that depends on its content (`SongRow.swift:38`, `SongRow.swift:202`). A
-   row without a cover also draws a gradient, four circles and a symbol (`SongCover.swift:85`).
+   row without a cover also draws a gradient, four circles and a symbol (`CoverPlaceholder`).
 2. **The list updates during scrolling.** `StartPage` stores which shelves are on screen
    (`BrowseView.swift:42`). Each change runs its body again, with the list and the visible rows.
 3. **Each vote updates all visible rows.** A vote from any listener replaces `openRequests`
    (`RequestRoom.swift:144`), which every row reads. It also runs the body of `StartPage` again,
    because the "Most wanted now" shelf reads `requests`.
-4. **Covers load late.** A cover starts to load when its row appears, and the download stops when
-   the row disappears (`RemotePhoto.swift:52`). Each loaded cover then changes its row again, with
-   an animation.
+4. **Covers change their rows.** `ArtworkPrefetch` loads the covers of the next rows, but a fast
+   scroll is faster than the downloads. Each cover that loads on screen then changes its row again,
+   with an animation.
 5. **Rows repeat work.** `canRequest` filters all requests for each row (`RequestRoom.swift:167`).
-   `Song.detail` (`Catalog.swift:30`) and the URL of the cover (`SongCover.swift:70`) are made again
-   each time that a row is drawn.
+   `Song.detail` and the URL of the cover (`Artwork.url`) are made again each time that a row is
+   drawn.
 
 Image decoding is not a cause. It runs away from the main thread.
 
@@ -56,7 +56,7 @@ the genre pages and the list of artists.
 
 ### Covers
 
-- Start downloads in `prefetchRowsAt`, before the rows are visible.
+- Call `ArtworkPrefetch` from `prefetchRowsAt`, in place of the appearance of a row.
 - Decode each cover in the background, at the exact size in pixels, with the round corners and the
   border in the image.
 - Set the image on the cell without a layout change. First check that the cell still shows the same
@@ -79,7 +79,7 @@ the genre pages and the list of artists.
 
 1. Profile a release build on a real iPhone, as the baseline.
 2. Move `AlphabetList` to the table on iOS.
-3. Add prefetching and the disk cache for covers.
+3. Add the disk cache for covers.
 4. Profile again and compare with the goal.
 5. Move the songs of the artist page and the search results to the same table. They have lists of
    their own (`ArtistPage.swift:34`, `SearchResults.swift:36`).

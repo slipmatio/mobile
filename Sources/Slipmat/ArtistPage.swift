@@ -55,6 +55,7 @@ struct ArtistPage: View {
                 .requestRow(background: Theme.background)
             ForEach(songs) { song in
                 SongRow(song: song)
+                    .prefetchesCovers(after: song, in: songs, artwork: \.artwork)
                     .requestRow(trailing: 12, background: Theme.background)
             }
         }
@@ -85,11 +86,11 @@ struct ArtistHero: View {
         // The photo grows when the user pulls the page down, and moves slower than the page when it scrolls away.
         let distance = scroll.bottom == 1000 ? 0 : scroll.bottom - height
         ZStack {
-            Theme.avatarColor(artist.name)
+            Theme.coverColor(artist.artwork, key: artist.name)
             LinearGradient(
                 colors: [.clear, Color(hex: 0x0D113C).opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            if let url = artist.artwork?.url(.hero) {
-                RemotePhoto(url: url, maxPixels: 1200)
+            if let artwork = artist.artwork {
+                ArtworkPhoto(artwork: artwork, size: .hero)
                 // For the clock and the back button.
                 LinearGradient(
                     colors: [Theme.background.opacity(0.7), .clear], startPoint: .top,

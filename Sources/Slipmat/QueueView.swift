@@ -40,6 +40,9 @@ struct QueueView: View {
                     ForEach(rows) { row in
                         ZStack(alignment: .leading) { view(of: row) }
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .prefetchesCovers(after: row, in: rows) { row in
+                                if case .request(let request) = row { room.song(of: request).artwork } else { nil }
+                            }
                             .requestRow(trailing: 12)
                     }
                 }

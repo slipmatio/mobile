@@ -1,12 +1,5 @@
 import Foundation
 
-/// A picture of a song or an artist.
-struct Artwork: Hashable, Sendable {
-    /// Text, because making thousands of URLs takes time.
-    let full: String
-    let thumbnail: String
-}
-
 /// A song that a listener can ask for. Also an artist, or the words that the user typed: the request sheet shows all of
 /// them.
 struct Song: Identifiable, Hashable, Sendable {
@@ -212,7 +205,7 @@ final class Catalog: Sendable {
                     RequestTarget(
                         kind: .track, id: version.id, title: version.title,
                         credit: version.credit.isEmpty ? version.songCredit : version.credit),
-                    album: version.album, seconds: version.seconds, artwork: version.artwork))
+                    album: version.album, seconds: version.seconds, artwork: version.artwork ?? version.songArtwork))
                 continue
             }
             let target = RequestTarget(
@@ -220,13 +213,13 @@ final class Catalog: Sendable {
             if let number = numbers[target.key] {
                 numbers[trackKey] = number
                 songs[number].seconds = songs[number].seconds ?? version.seconds
-                songs[number].artwork = songs[number].artwork ?? version.artwork
+                songs[number].artwork = songs[number].artwork ?? version.songArtwork
                 if songs[number].album.isEmpty { songs[number].album = version.album }
             } else {
                 numbers[target.key] = songs.count
                 numbers[trackKey] = songs.count
                 sources.append(source)
-                songs.append(Song(target, album: version.album, seconds: version.seconds, artwork: version.artwork))
+                songs.append(Song(target, album: version.album, seconds: version.seconds, artwork: version.songArtwork))
             }
         }
         return (songs, sources, numbers)

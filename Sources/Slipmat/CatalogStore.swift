@@ -14,8 +14,10 @@ struct SongVersion: Sendable {
     let songCredit: String
     let artistIDs: [String]
     let album: String
-    let artwork: Artwork?
     let genres: [String]
+    let artwork: Artwork?
+    /// The picture of the song, which all its versions share.
+    let songArtwork: Artwork?
 }
 
 /// An artist whom Slipmat knows.
@@ -62,8 +64,14 @@ final class CatalogStore: @unchecked Sendable {
     private static func prepare(_ db: SQLContext) throws -> SQLContext {
         try db.exec(sql: "PRAGMA journal_mode = WAL")
         try db.exec(sql: "PRAGMA foreign_keys = ON")
+        // A collection is read whole, but its rows are in no useful order. Without a mapped file, SQLite reads each page
+        // on its own, which takes many seconds when Android does not have the file in memory.
+        try db.exec(sql: "PRAGMA mmap_size = 268435456")
         try db.migrate(migrations: [
+            // The first tables had other URLs for the pictures, and a sync does not send songs that have not changed.
+            { _ in },
             { db in
+                for table in ["versions", "artists", "catalogs"] { try db.exec(sql: "DROP TABLE IF EXISTS \(table)") }
                 // `ids_digest` is what the server says about the songs of `version`. Both are empty until the first
                 // download is complete.
                 try db.exec(sql: """
@@ -77,15 +85,16 @@ final class CatalogStore: @unchecked Sendable {
                         artist_slug TEXT REFERENCES catalogs ON DELETE CASCADE, id TEXT, updated_at TEXT NOT NULL,
                         title TEXT NOT NULL, credit TEXT NOT NULL, seconds INTEGER, song_id TEXT NOT NULL,
                         song_title TEXT NOT NULL, song_credit TEXT NOT NULL, artist_ids TEXT NOT NULL,
-                        album TEXT NOT NULL, image_url TEXT NOT NULL, thumbnail_url TEXT NOT NULL, genres TEXT NOT NULL,
+                        album TEXT NOT NULL, genres TEXT NOT NULL, thumbnail_url TEXT, image_url TEXT, hero_url TEXT,
+                        color TEXT, song_thumbnail_url TEXT, song_image_url TEXT, song_hero_url TEXT, song_color TEXT,
                         PRIMARY KEY (artist_slug, id)
                     )
                     """)
                 try db.exec(sql: """
                     CREATE TABLE artists (
                         artist_slug TEXT REFERENCES catalogs ON DELETE CASCADE, id TEXT, updated_at TEXT NOT NULL,
-                        name TEXT NOT NULL, image_url TEXT NOT NULL, thumbnail_url TEXT NOT NULL, bio TEXT NOT NULL,
-                        genres TEXT NOT NULL, links TEXT NOT NULL, PRIMARY KEY (artist_slug, id)
+                        name TEXT NOT NULL, bio TEXT NOT NULL, genres TEXT NOT NULL, links TEXT NOT NULL,
+                        thumbnail_url TEXT, image_url TEXT, hero_url TEXT, color TEXT, PRIMARY KEY (artist_slug, id)
                     )
                     """)
             },
@@ -131,26 +140,32 @@ final class CatalogStore: @unchecked Sendable {
     private static func versions(of artist: String, _ db: SQLContext) throws -> [SongVersion] {
         try rows(
             """
-            SELECT id, title, credit, seconds, song_id, song_title, song_credit, artist_ids, album, image_url,
-            thumbnail_url, genres FROM versions WHERE artist_slug = ?
+            SELECT id, title, credit, seconds, song_id, song_title, song_credit, artist_ids, album, genres,
+            thumbnail_url, image_url, hero_url, color, song_thumbnail_url, song_image_url, song_hero_url, song_color
+            FROM versions WHERE artist_slug = ?
             """, artist, db
         ) { row in
             let seconds = Int(row.long(at: 3))
+            let picture = artwork(row, at: 10)
             return SongVersion(
                 id: row.text(at: 0)!, title: row.text(at: 1)!, credit: row.text(at: 2)!, seconds: seconds == 0 ? nil : seconds,
                 songID: row.text(at: 4)!, songTitle: row.text(at: 5)!, songCredit: row.text(at: 6)!,
-                artistIDs: list(row.text(at: 7)!), album: row.text(at: 8)!,
-                artwork: artwork(row.text(at: 9)!, row.text(at: 10)!), genres: list(row.text(at: 11)!))
+                artistIDs: list(row.text(at: 7)!), album: row.text(at: 8)!, genres: list(row.text(at: 9)!),
+                // Slipmat leaves out a picture that is the same.
+                artwork: picture, songArtwork: artwork(row, at: 14) ?? picture)
         }
     }
 
     private static func artists(of artist: String, _ db: SQLContext) throws -> [CatalogArtist] {
         try rows(
-            "SELECT id, name, image_url, thumbnail_url, bio, genres, links FROM artists WHERE artist_slug = ?", artist, db
+            """
+            SELECT id, name, bio, genres, links, thumbnail_url, image_url, hero_url, color
+            FROM artists WHERE artist_slug = ?
+            """, artist, db
         ) { row in
             CatalogArtist(
-                id: row.text(at: 0)!, name: row.text(at: 1)!, artwork: artwork(row.text(at: 2)!, row.text(at: 3)!),
-                bio: row.text(at: 4)!, genres: list(row.text(at: 5)!), links: row.text(at: 6)!)
+                id: row.text(at: 0)!, name: row.text(at: 1)!, artwork: artwork(row, at: 5), bio: row.text(at: 2)!,
+                genres: list(row.text(at: 3)!), links: row.text(at: 4)!)
         }
     }
 
@@ -170,8 +185,19 @@ final class CatalogStore: @unchecked Sendable {
         text.isEmpty ? [] : text.components(separatedBy: separator)
     }
 
-    private static func artwork(_ full: String, _ thumbnail: String) -> Artwork? {
-        full.isEmpty ? nil : Artwork(full: full, thumbnail: thumbnail)
+    /// The four columns of a picture, from `column` on.
+    private static func artwork(_ row: SQLStatement, at column: Int32) -> Artwork? {
+        guard let thumbnail = row.text(at: column) else { return nil }
+        return Artwork(
+            thumbnailUrl: thumbnail, imageUrl: row.text(at: column + 1), heroUrl: row.text(at: column + 2),
+            color: row.text(at: column + 3))
+    }
+
+    fileprivate static func columns(_ artwork: Artwork?) -> [SQLValue] {
+        [
+            SQLValue(artwork?.thumbnailUrl), SQLValue(artwork?.imageUrl), SQLValue(artwork?.heroUrl),
+            SQLValue(artwork?.color),
+        ]
     }
 
     // MARK: Download
@@ -305,14 +331,12 @@ private struct CatalogTrackRow: CatalogRow {
         let title: String
         let credit: String
         let artistIds: [String]
-        let recording: Recording
+        let recording: Pictured<Recording>
     }
 
     struct Recording: Decodable {
         let durationSeconds: Int?
         let album: String?
-        let imageUrl: String?
-        let thumbnailUrl: String?
         let genres: [String]?
     }
 
@@ -321,7 +345,7 @@ private struct CatalogTrackRow: CatalogRow {
     let combinedCredit: String
     let durationSeconds: Int?
     let updatedAt: String
-    let song: Song?
+    let song: Pictured<Song>?
 
     static let table = "versions"
     static let path = "tracks/"
@@ -332,8 +356,8 @@ private struct CatalogTrackRow: CatalogRow {
             .text(id), .text(updatedAt), .text(title), .text(combinedCredit),
             SQLValue(durationSeconds ?? recording?.durationSeconds), .text(song?.id ?? ""), .text(song?.title ?? ""),
             .text(song?.credit ?? ""), CatalogStore.text(song?.artistIds), .text(recording?.album ?? ""),
-            .text(recording?.imageUrl ?? ""), .text(recording?.thumbnailUrl ?? ""), CatalogStore.text(recording?.genres),
-        ]
+            CatalogStore.text(recording?.genres),
+        ] + CatalogStore.columns(recording?.artwork) + CatalogStore.columns(song?.artwork)
     }
 }
 
@@ -345,8 +369,10 @@ private struct CatalogArtistRow: CatalogRow {
 
     let id: String
     let name: String
-    let imageUrl: String
-    let thumbnailUrl: String
+    let thumbnailUrl: String?
+    let imageUrl: String?
+    let heroUrl: String?
+    let color: String?
     let bio: String?
     let genres: [String]?
     let links: [Link]
@@ -357,9 +383,9 @@ private struct CatalogArtistRow: CatalogRow {
 
     var values: [SQLValue] {
         let links = (try? JSONEncoder().encode(links)).map { String(decoding: $0, as: UTF8.self) }
+        let artwork = Artwork(thumbnailUrl: thumbnailUrl, imageUrl: imageUrl, heroUrl: heroUrl, color: color)
         return [
-            .text(id), .text(updatedAt), .text(name), .text(imageUrl), .text(thumbnailUrl), .text(bio ?? ""),
-            CatalogStore.text(genres), .text(links ?? ""),
-        ]
+            .text(id), .text(updatedAt), .text(name), .text(bio ?? ""), CatalogStore.text(genres), .text(links ?? ""),
+        ] + CatalogStore.columns(artwork.ifAny)
     }
 }

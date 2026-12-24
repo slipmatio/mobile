@@ -20,6 +20,14 @@ struct SearchResults: View {
             case .typed: "typed"
             }
         }
+
+        var artwork: Artwork? {
+            switch self {
+            case .artist(let artist): artist.artwork
+            case .song(let song): song.artwork
+            case .allArtists, .heading, .waiting, .typed: nil
+            }
+        }
     }
 
     @Environment(RequestRoom.self) private var room
@@ -33,16 +41,19 @@ struct SearchResults: View {
     @State private var found: String?
 
     var body: some View {
+        let rows = rows
         List {
             ForEach(rows) { row in
                 ZStack(alignment: .leading) { view(of: row) }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .prefetchesCovers(after: row, in: rows, artwork: \.artwork)
                     .requestRow(trailing: 12)
             }
         }
         .requestList()
         .scrollDismissesKeyboard(.immediately)
         .task(id: query) {
+            ArtworkPrefetch.drop()
             guard let results = await room.catalog?.search(query), !Task.isCancelled else {
                 if room.catalog == nil { found = query }
                 return

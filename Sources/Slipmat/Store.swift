@@ -128,6 +128,14 @@ final class Store: @unchecked Sendable {
                 try db.exec(sql: "ALTER TABLE messages ADD COLUMN audio TEXT")
                 try db.exec(sql: "ALTER TABLE chats ADD COLUMN draft_audio TEXT")
             },
+            { db in
+                try db.exec(sql: "ALTER TABLE cards ADD COLUMN artwork TEXT")
+                // The old cards have one picture, for all sizes, until the history loads again.
+                try db.exec(sql: """
+                    UPDATE cards SET artwork = json_object('thumbnailUrl', image, 'imageUrl', image), image = NULL
+                    WHERE style = 'music' AND image IS NOT NULL
+                    """)
+            },
         ])
         return db
     }
@@ -361,7 +369,7 @@ extension Store {
             try db.insert("cards", [
                 id, SQLValue(number), .text(card.style.rawValue), .text(card.title), .text(card.detail),
                 SQLValue(card.site), SQLValue(card.image?.absoluteString), SQLValue(card.url?.absoluteString),
-                .text(card.note),
+                .text(card.note), try SQLValue(json: card.artwork),
             ])
             for (position, link) in card.links.enumerated() {
                 try db.insert("card_links", [
@@ -392,11 +400,13 @@ extension Store {
         }
         var cards: [String: [LinkCard]] = [:]
         for row in try db.selectAll(sql: """
-            SELECT message_id, style, title, detail, site, image, url, note FROM cards ORDER BY message_id, position
+            SELECT message_id, style, title, detail, site, image, url, note, artwork
+            FROM cards ORDER BY message_id, position
             """) {
             cards[row[0].textValue!, default: []].append(LinkCard(
                 style: LinkCard.Style(rawValue: row[1].textValue!)!, title: row[2].textValue!, detail: row[3].textValue!,
-                note: row[7].textValue!, site: row[4].textValue, image: row[5].url, url: row[6].url))
+                note: row[7].textValue!, site: row[4].textValue, artwork: row[8].json(), image: row[5].url,
+                url: row[6].url))
         }
         for row in try db.selectAll(sql: """
             SELECT message_id, card, service, kind, url FROM card_links ORDER BY message_id, card, position

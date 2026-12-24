@@ -96,7 +96,7 @@ struct LiveStrip: View {
     private func trackPage(_ entry: NowPlaying) -> some View {
         // For the ID, see "a view appears without its transition" in `learnings.md`.
         ZStack {
-            LiveTrackStrip(track: entry.track, width: width) { open(.track(entry)) }
+            LiveTrackStrip(track: entry.track) { open(.track(entry)) }
                 .transition(.opacity)
                 .id(entry.id)
         }
@@ -118,13 +118,12 @@ struct LiveStrip: View {
 
 struct LiveTrackStrip: View {
     let track: NowPlaying.Track
-    let width: CGFloat
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                TrackCover(track: track, side: 44)
+                SongCover(track, side: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
                         .font(.system(size: 17, weight: .bold))
@@ -150,49 +149,13 @@ struct LiveTrackStrip: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Now playing: \(track.title)\(track.artists.map { " by \($0)" } ?? "")"))
-        .background { light }
-        .clipped()
-    }
-
-    /// The colors of the cover. For the size before the scale, see `MusicCard.backdrop`.
-    private var light: some View {
-        let scale: CGFloat = 10
-        return ZStack {
-            if let cover = track.cover {
-                RemotePhoto(url: cover, maxPixels: 144)
-                    .frame(width: width / scale, height: width / scale)
-                    .saturation(1.5)
-                    .blur(radius: 4, opaque: true)
-                    .scaleEffect(scale)
-            } else {
-                Theme.avatarColor(track.title)
+        .background {
+            ZStack {
+                Theme.coverColor(track.artwork, key: track.title)
+                LinearGradient(
+                    colors: [.black.opacity(0.35), .black.opacity(0.7)], startPoint: .leading, endPoint: .trailing)
             }
-            Color.black.opacity(0.55)
         }
-        .frame(width: width, height: LiveStrip.height)
-        #if !os(Android)
-        // `clipped` does not stop it from taking the touches of the views around the strip.
-        .allowsHitTesting(false)
-        #endif
-        .accessibilityHidden(true)
-    }
-}
-
-/// The cover, or a placeholder if there is none.
-struct TrackCover: View {
-    let track: NowPlaying.Track
-    let side: CGFloat
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: side / 6)
-        ZStack {
-            CoverPlaceholder(key: track.title, side: side)
-            if let cover = track.cover { RemotePhoto(url: cover, maxPixels: 144) }
-        }
-        .frame(width: side, height: side)
-        .clipShape(shape)
-        .overlay { shape.stroke(Color.white.opacity(0.14), lineWidth: 1) }
-        .accessibilityHidden(true)
     }
 }
 

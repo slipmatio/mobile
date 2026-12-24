@@ -18,12 +18,12 @@ struct MusicCard: View {
             Button(action: openMain) {
                 if isCompact {
                     HStack(spacing: 12) {
-                        cover(size: 76)
+                        cover(side: 64)
                         texts
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
-                        cover(size: width - 2 * Self.margin)
+                        cover(side: width - 2 * Self.margin)
                         texts
                     }
                 }
@@ -79,20 +79,17 @@ struct MusicCard: View {
 
     // MARK: Cover and texts
 
-    private func cover(size: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: isCompact ? 8 : 10)
-        return ZStack {
-            Theme.avatarColor(card.title)
-            LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
-            Symbol("music.note", size: size * 0.32)
-                .foregroundStyle(Color.white.opacity(0.9))
-            if let image = card.image { RemotePhoto(url: image, maxPixels: isCompact ? 240 : 840) }
+    private func cover(side: CGFloat) -> some View {
+        let radius: CGFloat = isCompact ? 8 : 10
+        return SongCover(
+            artwork: card.artwork, key: card.title, size: isCompact ? .row : .hero, side: side, radius: radius
+        )
+        // On a plain shape, because Android draws a view again as its shadow.
+        .background {
+            RoundedRectangle(cornerRadius: radius)
+                .fill(Color.black)
+                .shadow(color: .black.opacity(0.35), radius: isCompact ? 5 : 12, y: isCompact ? 2 : 6)
         }
-        .frame(width: size, height: size)
-        .clipShape(shape)
-        .overlay { shape.stroke(Color.white.opacity(0.14), lineWidth: 0.5) }
-        .shadow(color: .black.opacity(0.35), radius: isCompact ? 5 : 12, y: isCompact ? 2 : 6)
-        .accessibilityHidden(true)
     }
 
     private var texts: some View {
@@ -116,29 +113,13 @@ struct MusicCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The cover, blurred until only its colors are left.
-    ///
-    /// It must be smaller than the cover before it is scaled. Android keeps only one size of a photo in memory, and a
-    /// larger one makes the edges in the cover rough.
     private var backdrop: some View {
-        let scale: CGFloat = 8
-        // The card is higher than it is wide.
-        let size = width * 1.6 / scale
-        return ZStack {
-            Theme.avatarColor(card.title)
-            if let image = card.image {
-                RemotePhoto(url: image, maxPixels: 64)
-                    .frame(width: size, height: size)
-                    .saturation(1.5)
-                    .blur(radius: 36 / scale, opaque: true)
-                    .scaleEffect(scale)
-            }
+        ZStack {
+            Theme.coverColor(card.artwork, key: card.title)
             // Not black, because a card with a dark cover must stand out from the background of the chat.
-            Theme.bubble.opacity(0.6)
+            LinearGradient(
+                colors: [Theme.bubble.opacity(0.4), Theme.bubble.opacity(0.75)], startPoint: .top, endPoint: .bottom)
         }
-        // It is larger than the card, and `clipped` does not stop it from taking the touches of the views around it.
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     // MARK: Buttons

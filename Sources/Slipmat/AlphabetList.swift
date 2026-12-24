@@ -5,6 +5,8 @@ struct AlphabetList<Top: View, Item: View>: View {
     let alphabet: Alphabet
     /// The index would cover what is above the alphabet.
     var hidesIndex = false
+    /// The cover of an item.
+    let artwork: (Int) -> Artwork?
     @ViewBuilder let top: () -> Top
     @ViewBuilder let item: (Int) -> Item
 
@@ -29,6 +31,11 @@ struct AlphabetList<Top: View, Item: View>: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .onAppear {
+                        ArtworkPrefetch.rowAppeared(row, of: alphabet.rows.count) { row in
+                            if case .item(let number) = alphabet.rows[row] { artwork(number) } else { nil }
+                        }
+                    }
                     .requestRow(trailing: alphabet.letters.isEmpty ? 12 : 26)
                 }
             }

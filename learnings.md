@@ -211,7 +211,8 @@ exact width.
 ## Android: a small photo has rough edges
 
 Skip keeps one size of each photo URL in memory. If a larger view shows the same URL, the small view
-gets the large photo and scales it down badly. Show no larger copy, or give it another URL.
+gets the large photo and scales it down badly. Use another file for each size, as `Artwork` does. If
+there is only one file, give the larger view another URL, as `forLargeView` does.
 
 ## iOS: a button does nothing
 
@@ -286,6 +287,12 @@ put `ignoresSafeArea` on the container, and add the height of the bars as paddin
 
 The error is in a `_Bridge.swift` file. A type in an `#if SKIP` block has a closure property and no
 `init`. Write the `init`, with `@escaping`.
+
+## Android: an `async` function crashes: "Unexpectedly found nil" in a `_Bridge.swift` file
+
+It compiles, and crashes at the first call of an `async` function of an internal type in an
+`#if SKIP` block. Kotlin changes the name of the function that Skip makes for it. Use an `@escaping`
+closure for the result, as `PhotoCache.load` does.
 
 ## iOS: the layers of a view show through each other while it fades on glass
 

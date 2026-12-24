@@ -70,6 +70,7 @@ struct SongRequest: Identifiable, Equatable {
     let id: String
     let status: Status
     let target: RequestTarget
+    let artwork: Artwork?
     /// The request has no song.
     let isOnlyShoutout: Bool
     /// Empty for a guest.
@@ -96,7 +97,9 @@ extension SongRequest: Decodable {
         func text(_ key: CodingKeys) throws -> String { try values.decodeIfPresent(String.self, forKey: key) ?? "" }
         id = try values.decode(String.self, forKey: .id)
         status = try values.decodeIfPresent(Status.self, forKey: .status) ?? .pending
-        target = try values.decodeIfPresent(RequestTarget.self, forKey: .target) ?? RequestTarget(kind: .none, title: "")
+        let pictured = try values.decodeIfPresent(Pictured<RequestTarget>.self, forKey: .target)
+        target = pictured?.value ?? RequestTarget(kind: .none, title: "")
+        artwork = pictured?.artwork
         isOnlyShoutout = try text(.type) == "shoutout"
         requesterPID = try text(.requesterPid)
         guestName = try text(.guestName)

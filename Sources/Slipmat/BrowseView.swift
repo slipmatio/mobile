@@ -43,7 +43,9 @@ struct StartPage: View {
     @State private var visible: Set<String> = [Shelf.event.rawValue]
 
     var body: some View {
-        AlphabetList(alphabet: catalog.songAlphabet, hidesIndex: !visible.isEmpty) {
+        AlphabetList(
+            alphabet: catalog.songAlphabet, hidesIndex: !visible.isEmpty, artwork: { catalog.songs[$0].artwork }
+        ) {
             ForEach(shelves, id: \.rawValue) { shelf in
                 VStack(alignment: .leading, spacing: 0) { view(of: shelf) }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,10 +275,8 @@ struct GenreCard: View {
             ZStack(alignment: .topLeading) {
                 genre.color
                 LinearGradient(colors: [.white.opacity(0.1), .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
-                if let url = artwork?.url(.row) {
-                    RemotePhoto(url: url, maxPixels: 180)
-                        .frame(width: 66, height: 66)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                if let artwork {
+                    SongCover(artwork: artwork, key: genre.name, size: .row, side: 66)
                         .rotationEffect(.degrees(22))
                         .offset(x: 104, y: 42)
                         .allowsHitTesting(false)
@@ -415,7 +415,7 @@ struct GenrePage: View {
     var body: some View {
         ZStack {
             if let songs {
-                AlphabetList(alphabet: songs.alphabet) {
+                AlphabetList(alphabet: songs.alphabet, artwork: { songs.catalog.songs[$0].artwork }) {
                     EmptyView()
                 } item: { number in
                     SongRow(song: songs.catalog.songs[number])
@@ -437,7 +437,7 @@ struct ArtistsPage: View {
     var body: some View {
         ZStack {
             if let catalog = room.catalog {
-                AlphabetList(alphabet: catalog.artistAlphabet) {
+                AlphabetList(alphabet: catalog.artistAlphabet, artwork: { catalog.artists[$0].artwork }) {
                     EmptyView()
                 } item: { number in
                     ArtistRow(artist: catalog.artists[number])

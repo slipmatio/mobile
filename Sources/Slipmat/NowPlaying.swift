@@ -4,19 +4,18 @@ import SkipFuse
 
 /// A track that the artist has published in a live event.
 struct NowPlaying: Decodable, Identifiable, Equatable {
-    struct Track: Decodable, Equatable {
+    struct Track: Equatable {
         struct Release: Decodable, Equatable {
             let title: String
             let releaseYear: Int?
-            let imageUrl: String?
         }
 
         /// The only field that is always there: the artist can also type a track by hand.
         let title: String
         let artistNames: [String]
-        let imageUrl: String?
         let links: [ServiceLink]?
         let release: Release?
+        let artwork: Artwork?
     }
 
     let id: String
@@ -27,10 +26,24 @@ struct NowPlaying: Decodable, Identifiable, Equatable {
     let track: Track
 }
 
+extension NowPlaying.Track: Decodable {
+    private enum CodingKeys: CodingKey {
+        case title, artistNames, links, release
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decode(String.self, forKey: .title)
+        artistNames = try values.decode([String].self, forKey: .artistNames)
+        links = try values.decodeIfPresent([ServiceLink].self, forKey: .links)
+        release = try values.decodeIfPresent(Release.self, forKey: .release)
+        artwork = try Artwork(from: decoder).ifAny
+    }
+}
+
 extension NowPlaying.Track {
     /// `nil` if nobody knows.
     var artists: String? { artistNames.isEmpty ? nil : artistNames.joined(separator: ", ") }
-    var cover: URL? { URL(web: imageUrl ?? release?.imageUrl) }
 
     var card: LinkCard {
         // A single has the name of its song.
@@ -38,7 +51,7 @@ extension NowPlaying.Track {
         return LinkCard(
             style: .music, title: title, detail: artists ?? "",
             note: [album, release?.releaseYear.map { String($0) }].compactMap { $0 }.joined(separator: " · "),
-            image: cover?.forLargeView, links: links ?? [])
+            artwork: artwork, links: links ?? [])
     }
 }
 

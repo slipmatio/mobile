@@ -34,8 +34,8 @@ struct MiniPlayer: View {
         let entry = status == nil ? live.nowPlaying.current : nil
         return ZStack {
             HStack(spacing: 10) {
-                if let track = entry?.track, track.cover != nil {
-                    TrackCover(track: track, side: 34)
+                if let track = entry?.track, track.artwork != nil {
+                    SongCover(track, side: 34)
                 } else {
                     EventArtwork(url: event.photo, width: 34 * EventArtwork.ratio, height: 34)
                 }

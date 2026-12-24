@@ -1,78 +1,87 @@
 import SwiftUI
 
-/// The cover of a song or the photo of an artist, or a placeholder if there is none.
+/// The cover of a song or a release, or the photo of an artist. Without a picture, it is a record in the same color.
 struct SongCover: View {
-    enum Size {
-        case row, card, hero
-    }
-
     let artwork: Artwork?
+    /// The same key has the same color, if the picture has none.
     let key: String
-    let size: Size
+    let size: Artwork.Size
     let side: CGFloat
-    var isRound = false
-    @State private var hasFailed = false
-
-    init(_ song: Song, size: Size, side: CGFloat) {
-        artwork = song.artwork
-        key = song.colorKey
-        self.size = size
-        self.side = side
-        isRound = song.target.isArtist
-    }
-
-    init(_ artist: SongArtist, size: Size, side: CGFloat) {
-        artwork = artist.artwork
-        key = artist.name
-        self.size = size
-        self.side = side
-        isRound = true
-    }
+    var radius: CGFloat?
+    /// A URL and not a flag, because the row can show another song later.
+    @State private var failed: URL?
 
     var body: some View {
+        let url = artwork?.url(size)
+        let color = Theme.coverColor(artwork, key: key)
+        let shape = RoundedRectangle(cornerRadius: radius ?? defaultRadius)
         ZStack {
-            if let url, !hasFailed {
-                Theme.photoPlaceholder
-                RemotePhoto(url: url, maxPixels: maxPixels) { hasFailed = true }
-                    .id(url)
+            if url == nil || url == failed {
+                CoverPlaceholder(color: color, side: side)
             } else {
-                CoverPlaceholder(key: key, side: side)
+                color
+            }
+            if let artwork {
+                ArtworkPhoto(artwork: artwork, size: size) { failed = url }
             }
         }
         .frame(width: side, height: side)
-        .clipShape(RoundedRectangle(cornerRadius: radius))
-        .overlay { RoundedRectangle(cornerRadius: radius).stroke(Color.white.opacity(0.1), lineWidth: 1) }
+        .clipShape(shape)
+        .overlay { shape.stroke(Color.white.opacity(0.1), lineWidth: 1) }
         .accessibilityHidden(true)
     }
 
-    private var radius: CGFloat {
-        if isRound { return side / 2 }
-        return switch size {
+    private var defaultRadius: CGFloat {
+        switch size {
         case .row: 6
         case .card: 10
         case .hero: 16
         }
     }
+}
 
-    private var maxPixels: Int {
-        switch size {
-        case .row: 180
-        case .card: 480
-        case .hero: 900
+extension SongCover {
+    init(_ song: Song, size: Artwork.Size, side: CGFloat) {
+        self.init(
+            artwork: song.artwork, key: song.colorKey, size: size, side: side,
+            radius: song.target.isArtist ? side / 2 : nil)
+    }
+
+    init(_ artist: SongArtist, size: Artwork.Size, side: CGFloat) {
+        self.init(artwork: artist.artwork, key: artist.name, size: size, side: side, radius: side / 2)
+    }
+
+    init(_ track: NowPlaying.Track, side: CGFloat) {
+        self.init(artwork: track.artwork, key: track.title, size: .row, side: side)
+    }
+}
+
+/// Only the picture. While a large one loads, a smaller one shows if the app has it already.
+struct ArtworkPhoto: View {
+    let artwork: Artwork
+    let size: Artwork.Size
+    var onFailure: () -> Void = {}
+
+    var body: some View {
+        ZStack {
+            if let smaller {
+                RemotePhoto(url: smaller.url, maxPixels: smaller.pixels)
+                    .id(smaller.url)
+            }
+            if let url = artwork.url(size) {
+                RemotePhoto(url: url, maxPixels: size.pixels, onFailure: onFailure)
+                    .id(url)
+            }
         }
     }
 
-    private var url: URL? { artwork?.url(size) }
-}
-
-extension Artwork {
-    /// Each size has a URL of its own. For the reason, see "a small photo has rough edges" in `learnings.md`.
-    func url(_ size: SongCover.Size) -> URL? {
-        switch size {
-        case .row: URL(string: thumbnail.isEmpty ? full : thumbnail)
-        case .card: URL(string: "\(full)#card")
-        case .hero: URL(string: "\(full)#hero")
+    private var smaller: (url: URL, pixels: Int)? {
+        for smaller in Artwork.Size.allCases.reversed() where smaller.pixels < size.pixels {
+            if let url = artwork.url(smaller), RemotePhoto.isLoaded(url, maxPixels: smaller.pixels) {
+                return (url, smaller.pixels)
+            }
         }
+        return nil
     }
 }
 
@@ -81,14 +90,13 @@ extension Song {
     var colorKey: String { target.isArtist ? title : target.credit + title }
 }
 
-/// A record in the color of the song or the artist.
 struct CoverPlaceholder: View {
-    let key: String
+    let color: Color
     let side: CGFloat
 
     var body: some View {
         ZStack {
-            Theme.avatarColor(key)
+            color
             LinearGradient(
                 colors: [.clear, Color(hex: 0x0D113C).opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing)
             // Partly outside the cover, like a record that slides out of its sleeve.

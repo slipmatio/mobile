@@ -158,9 +158,10 @@ import SkipFuse
 
     /// The song from the collection, with its cover, or else only what the request tells.
     func song(of request: SongRequest) -> Song {
-        if let song = catalog?.song(for: request.target) { return song }
-        let artwork = catalog?.artist(named: request.target.isArtist ? request.target.title : request.target.credit)?.artwork
-        return Song(request.target, artwork: artwork)
+        var song = catalog?.song(for: request.target) ?? Song(request.target)
+        song.artwork = song.artwork ?? request.artwork
+            ?? catalog?.artist(named: request.target.isArtist ? request.target.title : request.target.credit)?.artwork
+        return song
     }
 
     func isOwn(_ request: SongRequest) -> Bool { request.requesterPID == pid && !request.isFromArtist }
@@ -276,34 +277,28 @@ import SkipFuse
             let spotifyId: String
             let title: String
             let credit: String
+            /// Its `imageUrl`.
             let artworkUrl: String?
-            let thumbnailUrl: String?
             let durationSeconds: Int?
         }
         struct Artist: Decodable {
             let spotifyId: String
             let name: String
-            let imageUrl: String?
-            let thumbnailUrl: String?
         }
         let path = "requests/\(session.id)/spotify/"
         async let foundArtists = api.get("\(path)artists/", query: ["query": query])
-        let tracks: [Track] = try await API.decode(api.get("\(path)search/", query: ["query": query]))
-        let artists: [Artist] = try await API.decode(foundArtists)
-        func artwork(_ full: String?, _ thumbnail: String?) -> Artwork? {
-            guard let full, !full.isEmpty else { return nil }
-            return Artwork(full: full, thumbnail: thumbnail.flatMap { $0.isEmpty ? nil : $0 } ?? full)
-        }
+        let tracks: [Pictured<Track>] = try await API.decode(api.get("\(path)search/", query: ["query": query]))
+        let artists: [Pictured<Artist>] = try await API.decode(foundArtists)
         return (
             artists.map {
-                Song(
-                    RequestTarget(kind: .spotifyArtist, id: $0.spotifyId, title: $0.name),
-                    artwork: artwork($0.imageUrl, $0.thumbnailUrl))
+                Song(RequestTarget(kind: .spotifyArtist, id: $0.spotifyId, title: $0.name), artwork: $0.artwork)
             },
             tracks.map {
-                Song(
+                var artwork = $0.artwork
+                artwork?.imageUrl = $0.artworkUrl
+                return Song(
                     RequestTarget(kind: .spotify, id: $0.spotifyId, title: $0.title, credit: $0.credit),
-                    seconds: $0.durationSeconds, artwork: artwork($0.artworkUrl, $0.thumbnailUrl))
+                    seconds: $0.durationSeconds, artwork: artwork)
             }
         )
     }

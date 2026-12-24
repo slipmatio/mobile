@@ -83,7 +83,8 @@ import SkipFuse
         self.event = event
         stream.open(
             event.stream.absoluteString, title: track?.title ?? event.title,
-            artist: track?.artists ?? event.artist.name, artwork: (track?.cover ?? event.photo)?.absoluteString)
+            artist: track?.artists ?? event.artist.name,
+            artwork: (track?.artwork?.url(.hero) ?? event.photo)?.absoluteString)
     }
 
     /// Goes on with what is on air now, not where the listener paused.
