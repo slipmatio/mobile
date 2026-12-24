@@ -12,6 +12,7 @@ struct EventHeader: View {
     /// The height of the status bar and the title bar. The header fills them itself, because Android cuts off the parts
     /// of a view that are outside its frame while the view fades.
     let barHeight: CGFloat
+    let openPage: () -> Void
     let openRequests: (RequestRoom) -> Void
 
     var body: some View {
@@ -51,7 +52,7 @@ struct EventHeader: View {
 
     private var summary: some View {
         Button {
-            live.open(event, openURL: openURL)
+            if event.isOnAir { live.open(event, openURL: openURL) } else { openPage() }
         } label: {
             HStack(spacing: 12) {
                 EventArtwork(url: event.photo, width: 83, height: 52)
@@ -71,7 +72,7 @@ struct EventHeader: View {
         }
         .buttonStyle(.plain)
         #if !os(Android)
-        .accessibilityHint(event.opensInApp ? "" : "Opens the event in the browser")
+        .accessibilityHint(event.isOnAir && !event.opensInApp ? "Opens the event in the browser" : "")
         #endif
     }
 

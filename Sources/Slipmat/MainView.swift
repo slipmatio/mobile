@@ -16,13 +16,14 @@ struct MainView: View {
     @Namespace private var namespace
     #endif
     @State private var tab = Tab.chat
+    @State private var eventPath: [Event] = []
     @State private var chatPath: [ChatScreen] = []
     @State private var width = WindowWidthKey.defaultValue
     @State private var focus = MessageFocus()
 
     var body: some View {
         TabView(selection: $tab) {
-            EventsView()
+            EventsView(path: $eventPath)
                 .tabItem { SymbolLabel("Events", symbol: "waveform") }
                 .badge(chats.events.live.count)
                 .tag(Tab.events)
@@ -128,12 +129,34 @@ struct MainView: View {
         } else if let slug = tap.chatSlug, slug == chats.live.chat?.slug {
             chats.live.isPageOpen = true
         } else if tap.chatSlug == nil || chats.isConnected {
-            if let page = tap.page { openURL(page) }
+            if let page = tap.page {
+                Task { await open(page) }
+            }
         } else {
             return
         }
         push.tapped = nil
         if let id = tap.notificationID { push.markRead(id, api) }
+    }
+
+    /// Opens an event in the app, and any other page in the browser.
+    private func open(_ page: URL) async {
+        func event() -> Event? { (chats.events.live + chats.events.upcoming).first { $0.page.path() == page.path() } }
+        // The event can be newer than the lists.
+        if event() == nil { await chats.events.refresh().value }
+        guard let event = event() else {
+            openURL(page)
+            return
+        }
+        if event.isOnAir {
+            chats.live.open(event, openURL: openURL)
+        } else {
+            Keyboard.close()
+            focus.close()
+            chats.live.isPageOpen = false
+            tab = .events
+            eventPath = [event]
+        }
     }
 
     private func show(_ chat: Chat) {

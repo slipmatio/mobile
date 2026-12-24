@@ -2,17 +2,30 @@ import SwiftUI
 
 /// The live events, and the events of the next days.
 struct EventsView: View {
+    /// The upcoming events that the user has opened.
+    @Binding var path: [Event]
     @Environment(EventStore.self) private var events
+    @Environment(LiveStore.self) private var live
+    @Environment(\.openURL) private var openURL
     @Environment(\.windowWidth) private var windowWidth
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             content
                 .safeAreaInset(edge: .bottom, spacing: 0) { problemBar }
                 .miniPlayerInset()
                 .themedScreen()
                 .navigationTitle("Events")
+                .navigationDestination(for: Event.self) { EventView(event: $0) }
         }
+        #if os(Android)
+        // For the back arrow, which is on the light of a photo.
+        .tint(.white)
+        #endif
+    }
+
+    private func open(_ event: Event) {
+        if event.isOnAir { live.open(event, openURL: openURL) } else { path.append(event) }
     }
 
     // The stack keeps the old and the new view in one place while they change.
@@ -76,14 +89,14 @@ struct EventsView: View {
                 .frame(width: width)
                 .frame(maxWidth: .infinity)
         case .upcoming(let event):
-            UpcomingEventRow(event: event)
+            UpcomingEventRow(event: event) { open(event) }
                 .frame(width: width)
                 .frame(maxWidth: .infinity)
         }
     }
 
     private func card(_ event: Event) -> some View {
-        EventCard(event: event, width: width)
+        EventCard(event: event, width: width) { open(event) }
             .padding(.bottom, 18)
             .frame(maxWidth: .infinity)
     }
@@ -187,18 +200,15 @@ struct UpcomingHeading: View {
 /// A live event, or the next one if nothing is live.
 struct EventCard: View {
     @Environment(EventStore.self) private var events
-    @Environment(LiveStore.self) private var live
-    @Environment(\.openURL) private var openURL
     @ScaledMetric private var textScale: CGFloat = 1
     let event: Event
     let width: CGFloat
+    let open: () -> Void
     private static let buttonHeight: CGFloat = 46
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 24)
-        return Button {
-            live.open(event, openURL: openURL)
-        } label: {
+        return Button(action: open) {
             VStack(alignment: .leading, spacing: 0) {
                 artwork
                 summary
@@ -313,15 +323,13 @@ struct EventCard: View {
 
 struct UpcomingEventRow: View {
     @Environment(EventStore.self) private var events
-    @Environment(\.openURL) private var openURL
     @ScaledMetric private var textScale: CGFloat = 1
     let event: Event
+    let open: () -> Void
     private static let buttonHeight: CGFloat = 36
 
     var body: some View {
-        Button {
-            openURL(event.page)
-        } label: {
+        Button(action: open) {
             VStack(spacing: 10) {
                 HStack(alignment: .top, spacing: 14) {
                     summary

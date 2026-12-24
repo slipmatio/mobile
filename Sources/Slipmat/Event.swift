@@ -59,6 +59,26 @@ struct Event: Decodable, Identifiable, Equatable {
     }
 }
 
+extension Event: Hashable {
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// What only the page of the event has.
+struct EventInfo: Decodable {
+    struct Show: Decodable {
+        let name: String
+        /// A path on the website.
+        let absoluteUrl: String
+    }
+
+    let descriptionHtml: String
+    let show: Show?
+    let requestSession: RequestSession?
+    /// `nil` while the event is upcoming.
+    let status: String?
+    let cancellationNote: String?
+}
+
 enum RSVP: String, Codable, CaseIterable {
     case going
     case maybe = "interested"
@@ -92,6 +112,15 @@ extension Event {
         let minutes = Int((scheduledTime.timeIntervalSince(now) / 60).rounded(.up))
         if minutes < 1 { return "Starting soon" }
         return minutes < 60 ? "Starts in \(minutes) min" : dayAndTime(now)
+    }
+
+    /// `nil` if the event is more than a day away.
+    func countdown(_ now: Date) -> String? {
+        guard let left = scheduledTime?.timeIntervalSince(now), left < 86400 else { return nil }
+        if left < 1 { return "Starting soon" }
+        if left < 3600 { return "Starts in \(Duration.seconds(Int(left)).formatted(.time(pattern: .minuteSecond)))" }
+        let minutes = Int(left / 60)
+        return "Starts in \(minutes / 60) h \(minutes % 60) min"
     }
 
     func dayAndTime(_ now: Date) -> String {

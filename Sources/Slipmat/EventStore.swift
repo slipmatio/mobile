@@ -36,6 +36,22 @@ import SkipFuse
             ?? upcoming.first { $0.artist.slug == artistSlug && $0.scheduledTime != nil }
     }
 
+    func event(id: String) -> Event? {
+        live.first { $0.id == id } ?? upcoming.first { $0.id == id }
+    }
+
+    func info(of event: Event) async throws -> EventInfo {
+        struct Page: Decodable {
+            struct Payload: Decodable {
+                let event: EventInfo
+            }
+
+            let payload: Payload
+        }
+        let page: Page = try await API.decode(api.get(EventPage.path(of: event.absoluteUrl)))
+        return page.payload.event
+    }
+
     /// Runs until the calling task is cancelled.
     func run() async {
         while !Task.isCancelled {

@@ -59,7 +59,7 @@ struct ChatView: View {
     private var eventHeader: some View {
         ZStack(alignment: .top) {
             if let event, barHeight > 0 {
-                EventHeader(event: event, barHeight: barHeight) { requestRoom = $0 }
+                EventHeader(event: event, barHeight: barHeight, openPage: { open(.event(event)) }) { requestRoom = $0 }
                     .closesKeyboardOnTap()
                     .transition(.opacity.combined(with: .offset(y: -24)))
                     .id("event")
