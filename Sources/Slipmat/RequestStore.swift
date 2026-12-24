@@ -19,9 +19,10 @@ import SkipFuse
         self.pid = pid
     }
 
-    /// `nil` if the artist does not take requests for songs now, or the user cannot send them yet.
+    /// `nil` if the artist takes nothing from the user now, or the user cannot send anything yet.
     func openRoom(of event: Event) -> RequestRoom? {
-        guard event.takesRequestsFromUser, let room = rooms[event.id], room.session.takesSongs else { return nil }
+        guard event.takesRequestsFromUser, let room = rooms[event.id], room.session.takesSongs || room.canShoutout
+        else { return nil }
         return room
     }
 
@@ -89,6 +90,8 @@ import SkipFuse
             let isOpen: Bool?
             let modes: String?
             let maxRequestsPerUser: Int?
+            let maxShoutoutsPerUser: Int?
+            let allowAudioShoutouts: Bool?
             let allowSpotifySearch: Bool?
         }
         let update: Update = try API.decode(json)
@@ -106,6 +109,8 @@ import SkipFuse
             if let isOpen = update.isOpen { room.session.isOpen = isOpen }
             if let modes = update.modes { room.session.modes = modes }
             if let limit = update.maxRequestsPerUser { room.session.maxRequestsPerUser = limit }
+            if let limit = update.maxShoutoutsPerUser { room.session.maxShoutoutsPerUser = limit }
+            if let allowed = update.allowAudioShoutouts { room.session.allowAudioShoutouts = allowed }
             if let allowed = update.allowSpotifySearch { room.session.allowSpotifySearch = allowed }
             if room.session.takesSongs { Task { await room.loadCatalog() } }
         default:

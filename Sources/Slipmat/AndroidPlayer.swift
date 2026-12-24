@@ -56,6 +56,9 @@ final class StreamPlayer {
     private var isWaiting = false
     /// The stream ends soon. Loading it again would repeat its last seconds.
     var isOver = false
+    var isMuted = false {
+        didSet { player.volume = isMuted ? Float(0) : Float(1) }
+    }
 
     private var context: Context { ProcessInfo.processInfo.androidContext }
     private var service: Intent { Intent(context, PlaybackService.self.java) }

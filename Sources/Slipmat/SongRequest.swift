@@ -8,6 +8,9 @@ struct RequestSession: Decodable, Equatable {
     var allowSpotifySearch: Bool
     /// 0 if there is no limit.
     var maxRequestsPerUser: Int
+    /// Those without a song. 0 if there is no limit.
+    var maxShoutoutsPerUser: Int
+    var allowAudioShoutouts: Bool
     /// Each version of a song is a song of its own.
     let showVersions: Bool
     /// Changes when the songs or the artists of the collection change.
@@ -104,12 +107,20 @@ extension SongRequest: Decodable {
     }
 }
 
-/// A new request.
+/// The one message of a new request.
+enum RequestNote {
+    case text(String, isShoutout: Bool)
+    /// The last recording of the `ShoutoutRecorder`, which is always a shout-out.
+    case recording
+}
+
+/// A new request, or a shout-out without a song.
 struct RequestBody: Encodable {
     struct Message: Encodable {
-        let kind = "text"
-        let text: String
-        let isShoutout: Bool
+        var kind = "text"
+        var text: String?
+        var isShoutout: Bool?
+        var audioUrl: String?
     }
 
     let songId: String?
@@ -121,7 +132,7 @@ struct RequestBody: Encodable {
     let freeformText: String?
     let message: Message?
 
-    init(_ target: RequestTarget, message: String, isShoutout: Bool) {
+    init(_ target: RequestTarget, _ message: Message?) {
         func value(_ kind: RequestTarget.Kind, _ value: String) -> String? { target.kind == kind ? value : nil }
         songId = value(.song, target.id)
         trackId = value(.track, target.id)
@@ -130,6 +141,6 @@ struct RequestBody: Encodable {
         musicArtistId = value(.musicArtist, target.id)
         spotifyArtistId = value(.spotifyArtist, target.id)
         freeformText = value(.freeform, target.title)
-        self.message = message.isEmpty ? nil : Message(text: message, isShoutout: isShoutout)
+        self.message = message
     }
 }

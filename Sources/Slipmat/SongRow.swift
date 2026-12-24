@@ -20,6 +20,8 @@ import SwiftUI
     var path: [Screen] = []
     /// The song in the request sheet.
     var song: Song?
+    /// The sheet for a shout-out without a song is open.
+    var isShoutingOut = false
     /// Grows each time that the user leaves the search, whose keyboard would come back later.
     private(set) var leaveCount = 0
 

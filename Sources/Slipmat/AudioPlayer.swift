@@ -121,7 +121,7 @@ import AVFoundation
         isStarting = true
         Task {
             do {
-                try await StreamPlayer.activateAudio()
+                try await Microphone.shared.startPlayback()
             } catch {
                 Log.error("Could not turn on the sound: \(error)")
             }

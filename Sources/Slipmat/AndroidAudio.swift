@@ -2,9 +2,13 @@
 import SwiftUI
 import android.app.DownloadManager
 import android.content.Context
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -84,26 +88,113 @@ final class AndroidFiles {
     }
 }
 
+/// Records a shout-out.
+final class AndroidMicrophone {
+    private var recorder: MediaRecorder?
+    private var focus: AudioFocusRequest?
+    private var hasFocus = true
+    private var startTime = Int64(0)
+
+    static func ask(onAnswer: @escaping (Bool) -> Void) {
+        guard let registry = UIApplication.shared.androidActivity?.activityResultRegistry else { return onAnswer(false) }
+        let question = registry.register("microphone", ActivityResultContracts.RequestPermission()) { isAllowed in
+            onAnswer(isAllowed)
+        }
+        question.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
+
+    /// `takesFocus` stops the music of another app until the recording is over. It would also pause an event, and the
+    /// stream would then go on from there and not from the live position.
+    func start(_ path: String, takesFocus: Bool) -> Bool {
+        let context = ProcessInfo.processInfo.androidContext
+        hasFocus = true
+        if takesFocus {
+            let focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setOnAudioFocusChangeListener { change in hasFocus = change > 0 }
+                .build()
+            (context.getSystemService(Context.AUDIO_SERVICE) as! AudioManager).requestAudioFocus(focus)
+            self.focus = focus
+        }
+        do {
+            let recorder = Build.VERSION.SDK_INT >= 31 ? MediaRecorder(context) : MediaRecorder()
+            self.recorder = recorder
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setAudioChannels(1)
+            recorder.setAudioSamplingRate(48_000)
+            recorder.setAudioEncodingBitRate(96_000)
+            recorder.setOutputFile(path)
+            recorder.prepare()
+            recorder.start()
+            startTime = SystemClock.elapsedRealtime()
+            return true
+        } catch {
+            android.util.Log.e("Slipmat", "Could not record", error as? Throwable)
+            release()
+            return false
+        }
+    }
+
+    func isOn() -> Bool { return recorder != nil && hasFocus }
+
+    func seconds() -> Double {
+        return Double(SystemClock.elapsedRealtime() - startTime) / 1000.0
+    }
+
+    /// The loudest sound since the last call, from a quiet room to a loud voice, as a part from 0 to 1.
+    func level() -> Double {
+        let peak = Double(maxOf(recorder?.maxAmplitude ?? 0, 1))
+        return minOf(maxOf((20.0 * kotlin.math.log10(peak / 32767.0) + 42.0) / 40.0, 0.0), 1.0)
+    }
+
+    /// Returns whether there is a recording.
+    func stop() -> Bool {
+        var isSaved = false
+        do {
+            if let recorder {
+                recorder.stop()
+                isSaved = true
+            }
+        } catch {
+            android.util.Log.w("Slipmat", "The recording is empty", error as? Throwable)
+        }
+        release()
+        return isSaved
+    }
+
+    private func release() {
+        recorder?.release()
+        recorder = nil
+        if let focus {
+            let context = ProcessInfo.processInfo.androidContext
+            (context.getSystemService(Context.AUDIO_SERVICE) as! AudioManager).abandonAudioFocusRequest(focus)
+        }
+        focus = nil
+    }
+}
+
 final class SoundPlayer {
     private let player: ExoPlayer
+    private let audio = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .build()
 
     /// `onChange` gets the name of an `AudioPlayer.State`.
     init(onChange: @escaping (String) -> Void) {
         let context = ProcessInfo.processInfo.androidContext
         // Without this, the user cannot seek in many MP3 files.
         let extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
-        let audio = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
         player = ExoPlayer.Builder(context, DefaultMediaSourceFactory(context, extractors))
-            .setAudioAttributes(audio, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
         player.addListener(SoundListener(onChange: onChange))
     }
 
     func open(_ address: String, at seconds: Double) {
+        // With the focus, a shout-out would pause the event for good. The event is only muted then.
+        player.setAudioAttributes(audio, StreamPlayer.current?.player.playWhenReady != true)
         player.setMediaItem(MediaItem.fromUri(address), Int64(seconds * 1000.0))
         player.prepare()
     }

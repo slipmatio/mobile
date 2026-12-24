@@ -1,18 +1,37 @@
 import SwiftUI
 
-/// The song requests of an event, over the whole screen: the collection of the artist, and the queue.
+/// The song requests of an event, over the whole screen: the collection of the artist, and the queue. If the artist takes
+/// only shout-outs, it is the form for one.
 struct RequestsView: View {
     private enum Tab: Hashable {
         case songs, queue
     }
 
-    let room: RequestRoom
+    private let room: RequestRoom
+    /// As it was at the start, or a change by the artist would take away what the user writes.
+    @State private var takesSongs: Bool
     @State private var tab = Tab.songs
     @State private var songs = RequestNavigation()
     @State private var queue = RequestNavigation()
     @State private var width: CGFloat = 0
 
+    init(room: RequestRoom) {
+        self.room = room
+        _takesSongs = State(initialValue: room.session.takesSongs)
+    }
+
     var body: some View {
+        ZStack {
+            if takesSongs { tabs } else { ShoutoutSheet(room: room) }
+        }
+        .environment(room)
+        .environment(\.windowWidth, width)
+        .truncationMode(.tail)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+        .preferredColorScheme(.dark)
+    }
+
+    private var tabs: some View {
         TabView(selection: $tab) {
             RequestStack(navigation: songs) { BrowseView() }
                 .tabItem { SymbolLabel("Songs", symbol: "music.note") }
@@ -23,11 +42,6 @@ struct RequestsView: View {
                 .tag(Tab.queue)
         }
         .tint(Theme.accent)
-        .environment(room)
-        .environment(\.windowWidth, width)
-        .truncationMode(.tail)
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
-        .preferredColorScheme(.dark)
     }
 }
 
@@ -50,6 +64,8 @@ struct RequestStack<Root: View>: View {
                         ArtistsPage()
                     }
                 }
+                // Not beside the other sheet, because a view can have only one on Android.
+                .sheet(isPresented: $navigation.isShoutingOut) { ShoutoutSheet(room: room) }
         }
         #if os(Android)
         // For the back arrow, which is also on the photos of artists.

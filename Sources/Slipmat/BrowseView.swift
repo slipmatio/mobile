@@ -147,18 +147,21 @@ struct EventCaption: View {
     @Environment(RequestRoom.self) private var room
 
     var body: some View {
-        HStack(spacing: 12) {
-            EventArtwork(url: room.event.photo, width: 76, height: 48)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(room.event.title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text([room.event.artist.name, left].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.muted)
+        VStack(spacing: 14) {
+            HStack(spacing: 12) {
+                EventArtwork(url: room.event.photo, width: 76, height: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(room.event.title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text([room.event.artist.name, left].compactMap { $0 }.joined(separator: " · "))
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.muted)
+                }
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .lineLimit(2)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if room.canShoutout { ShoutoutButton() }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -167,6 +170,27 @@ struct EventCaption: View {
     private var left: String? {
         guard room.session.takesSongs, let left = room.requestsLeft, left > 0 else { return nil }
         return left == 1 ? "1 request left" : "\(left) requests left"
+    }
+}
+
+/// Opens the sheet for a shout-out without a song.
+struct ShoutoutButton: View {
+    @Environment(RequestNavigation.self) private var navigation
+
+    var body: some View {
+        Button {
+            navigation.isShoutingOut = true
+        } label: {
+            HStack(spacing: 9) {
+                Symbol("megaphone.fill", size: 15)
+                    .foregroundStyle(Theme.warning)
+                Text("Send a shout-out")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .eventButton(isWide: true, color: .white.opacity(0.11), minHeight: 46)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -279,9 +303,14 @@ struct EmptyCatalog: View {
 
     var body: some View {
         if room.catalog != nil {
-            message(
-                "music.note", "No songs to browse",
-                "Search for any song that you want to hear, and \(room.event.artist.name) will look for it.")
+            VStack(spacing: 24) {
+                message(
+                    "music.note", "No songs to browse",
+                    "Search for any song that you want to hear, and \(room.event.artist.name) will look for it.")
+                    .fixedSize(horizontal: false, vertical: true)
+                if room.canShoutout { ShoutoutButton().padding(.horizontal, 40) }
+            }
+            .frame(maxHeight: .infinity)
         } else if let problem = room.catalogProblem {
             VStack(spacing: 18) {
                 message("exclamationmark.circle.fill", "Could not get the songs", problem)

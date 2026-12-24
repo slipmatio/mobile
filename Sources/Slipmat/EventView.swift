@@ -17,6 +17,7 @@ struct EventView: View {
     @State private var loadProblem: String?
     @State private var problem: ActionProblem?
     @State private var requestRoom: RequestRoom?
+    @State private var shoutoutRoom: RequestRoom?
     private static let buttonHeight: CGFloat = 50
 
     init(event: Event) {
@@ -42,6 +43,7 @@ struct EventView: View {
             .frame(maxWidth: .infinity)
             .animation(.snappy(duration: 0.3), value: actionState)
         }
+        .sheet(item: $shoutoutRoom) { ShoutoutSheet(room: $0) }
         .problemAlert($problem)
         .miniPlayerInset()
         .background(alignment: .top) { light }
@@ -71,7 +73,7 @@ struct EventView: View {
     private var isOver: Bool { isCancelled || info?.status == "ended" || info?.status == "archived" }
     private var room: RequestRoom? { requests.openRoom(of: event) }
     private var wantsRSVPForRequests: Bool {
-        info?.requestSession?.takesSongs == true && event.interest?.myStatus == nil
+        info?.requestSession?.isOpen == true && event.interest?.myStatus == nil
     }
 
     private var width: CGFloat { min(windowWidth, 600) - 32 }
@@ -155,11 +157,21 @@ struct EventView: View {
                 }
             }
             if let room {
-                wideButton("Request songs", symbol: "music.note", color: .white.opacity(0.16)) { requestRoom = room }
+                if room.session.takesSongs {
+                    wideButton("Request songs", symbol: "music.note", color: .white.opacity(0.16)) {
+                        requestRoom = room
+                    }
+                }
+                if room.canShoutout {
+                    wideButton("Send a shout-out", symbol: "megaphone.fill", color: .white.opacity(0.16)) {
+                        shoutoutRoom = room
+                    }
+                }
             } else if wantsRSVPForRequests {
+                let takesSongs = info?.requestSession?.takesSongs == true
                 HStack(spacing: 6) {
-                    Symbol("music.note", size: 12)
-                    Text("RSVP to request songs")
+                    Symbol(takesSongs ? "music.note" : "megaphone.fill", size: 12)
+                    Text(takesSongs ? "RSVP to request songs" : "RSVP to send a shout-out")
                         .font(font(14, .medium))
                 }
                 .foregroundStyle(Theme.preview)
@@ -169,7 +181,7 @@ struct EventView: View {
 
     /// What moves the page when it changes.
     private var actionState: String {
-        "\(event.status) \(isOver) \(room != nil) \(wantsRSVPForRequests) \(event.interest?.goingCount ?? 0)"
+        "\(event.status) \(isOver) \(room != nil) \(room?.canShoutout == true) \(wantsRSVPForRequests) \(event.interest?.goingCount ?? 0)"
     }
 
     private var rsvpButton: some View {

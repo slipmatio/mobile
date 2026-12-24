@@ -94,12 +94,15 @@ struct EventHeader: View {
     private var requestsButton: some View {
         // An empty stack would still have its space.
         ForEach(requests.openRoom(of: event).map { [$0] } ?? []) { room in
+            let takesSongs = room.session.takesSongs
             Button {
                 openRequests(room)
             } label: {
                 HStack(spacing: 6) {
-                    Symbol("music.note", size: 13 * min(textScale, Font.maxEventTextScale))
-                    Text("Requests")
+                    Symbol(
+                        takesSongs ? "music.note" : "megaphone.fill", size: 13 * min(textScale, Font.maxEventTextScale))
+                    // "Send a shout-out" would leave too little room for the title.
+                    Text(takesSongs ? "Requests" : "Shout-out")
                         .font(font(15, .semibold))
                         .lineLimit(1)
                 }
@@ -107,7 +110,7 @@ struct EventHeader: View {
                 .eventButton(isWide: isLarge, minWidth: buttonWidth, color: .white.opacity(0.18))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Request songs")
+            .accessibilityLabel(takesSongs ? "Request songs" : "Send a shout-out")
             .transition(.opacity)
         }
     }

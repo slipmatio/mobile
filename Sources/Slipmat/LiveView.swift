@@ -449,12 +449,13 @@ struct LiveChatBar: View {
                 .fixedSize()
             }
             if let room {
+                let takesSongs = room.session.takesSongs
                 Button {
                     openRequests(room)
                 } label: {
                     HStack(spacing: 6) {
-                        Symbol("music.note", size: 12)
-                        Text("Requests")
+                        Symbol(takesSongs ? "music.note" : "megaphone.fill", size: 12)
+                        Text(takesSongs ? "Requests" : "Send a shout-out")
                             .font(.system(size: 14, weight: .semibold))
                     }
                     .foregroundStyle(.white)
@@ -462,7 +463,7 @@ struct LiveChatBar: View {
                     .eventButton(isWide: false, color: .white.opacity(0.18), minHeight: 32)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Request songs")
+                .accessibilityLabel(takesSongs ? "Request songs" : "Send a shout-out")
             }
         }
         .lineLimit(1)

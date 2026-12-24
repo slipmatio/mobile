@@ -38,6 +38,10 @@ import SkipFuse
             closeWhenSilent()
         }
     }
+    /// The stream goes on without sound. Only `ShoutoutRecorder` sets it.
+    @ObservationIgnored var isMuted = false {
+        didSet { if event != nil { stream.isMuted = isMuted } }
+    }
     /// Made for the first event, because it takes time.
     @ObservationIgnored private(set) lazy var stream: StreamPlayer = StreamPlayer { isPlaying, isWaiting in
         Task { @MainActor in LivePlayer.shared.receive(isPlaying: isPlaying, isWaiting: isWaiting) }
@@ -66,6 +70,7 @@ import SkipFuse
         state = .loading
         record = PlaybackReport()
         load(event)
+        stream.isMuted = isMuted
         stream.play()
     }
 

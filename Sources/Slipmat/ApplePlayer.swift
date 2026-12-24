@@ -13,6 +13,9 @@ import SwiftUI
     private var wantsToPlay = false
     /// The stream ends soon. Loading it again would repeat its last seconds.
     var isOver = false
+    var isMuted = false {
+        didSet { player.isMuted = isMuted }
+    }
     /// Another app has the sound, for example a phone call.
     private var isInterrupted = false
     private var statusObservation: NSKeyValueObservation?
@@ -68,7 +71,7 @@ import SwiftUI
         update()
         Task {
             do {
-                try await Self.activateAudio()
+                try await Microphone.shared.startPlayback()
             } catch {
                 Log.error("Could not turn on the sound: \(error)")
             }
@@ -126,13 +129,6 @@ import SwiftUI
             }
         }
         pause()
-    }
-
-    // Not on the main thread, because it can take a moment.
-    @concurrent static func activateAudio() async throws {
-        let audio = AVAudioSession.sharedInstance()
-        try audio.setCategory(.playback)
-        try audio.setActive(true)
     }
 
     private func observeAudioSession() {

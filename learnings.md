@@ -414,6 +414,12 @@ orientation from Compose: see `WindowState`.
 The simulator build has no entitlements, so all copies share one Keychain item. When the copy uses another server, the
 server refuses the key and the app deletes it. Sign in again in the first app after the test.
 
+## Simulator and emulator: the microphone hangs until macOS allows it
+
+At the first recording in the iOS simulator, macOS shows a microphone question of its own, and `AVAudioRecorder` hangs
+until somebody answers it. The Android emulator hangs in the same way with `-allow-host-audio`. Without the option, it
+records silence. After a crash, it waits for an answer about the crash report: start it with `-crash-report-mode never`.
+
 ## Android: an overlay blocks all touches, also with `allowsHitTesting(false)`
 
 Skip's version of the modifier takes the touches itself, and shares them only with direct siblings in Compose, which the

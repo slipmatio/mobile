@@ -9,6 +9,8 @@ struct RequestSheet: View {
     let song: Song
     @State private var message = ""
     @State private var isShoutout = false
+    /// The shout-out is a recording.
+    @State private var records = false
     @State private var isSending = false
     @State private var isRequesting = false
     @State private var wasSent = false
@@ -19,7 +21,9 @@ struct RequestSheet: View {
     var body: some View {
         ZStack {
             if wasSent {
-                RequestSent(song: song, isShoutout: isShoutout)
+                RequestSent(
+                    title: "Request sent",
+                    detail: "“\(song.title)” is in the queue of \(room.event.artist.name)\(isShoutout ? ", with your shout-out" : "").")
                     .transition(.opacity)
                     .id("sent")
             } else {
@@ -59,8 +63,8 @@ struct RequestSheet: View {
             ScrollView {
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
-                        SongCover(song, size: .hero, side: isWriting ? 96 : coverSide)
-                            .padding(.top, isWriting ? 28 : 44)
+                        SongCover(song, size: .hero, side: isWriting || showsRecorder ? 96 : coverSide)
+                            .padding(.top, isWriting || showsRecorder ? 28 : 44)
                         details
                             .padding(.top, 22)
                     }
@@ -72,6 +76,8 @@ struct RequestSheet: View {
                 .padding(.bottom, 16)
                 .frame(maxWidth: .infinity)
                 .animation(.snappy(duration: 0.3), value: isWriting)
+                .animation(.snappy(duration: 0.3), value: isShoutout)
+                .animation(.snappy(duration: 0.3), value: records)
             }
             .scrollDismissesKeyboard(.immediately)
             #if os(iOS)
@@ -143,32 +149,29 @@ struct RequestSheet: View {
     private var messageBox: some View {
         VStack(alignment: .leading, spacing: 12) {
             if request == nil, room.canRequest {
-                TextField(
-                    "", text: $message, prompt: Text("Add a message (optional)").foregroundStyle(Theme.muted),
-                    axis: .vertical
-                )
-                .font(.system(size: 16))
-                .foregroundStyle(.white)
-                .lineLimit(5)
-                .focused($isWriting)
-                .textFieldStyle(.plain)
-                #if !os(Android)
-                // Android has its own space inside a field.
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                #endif
-                .background(Color.white.opacity(0.09))
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .onChange(of: message) {
-                    // The limit of Slipmat.
-                    if message.count > 1000 { message = String(message.prefix(1000)) }
-                }
+                NoteInput(
+                    recorder: room.recorder, prompt: isShoutout ? "Write your shout-out" : "Add a message (optional)",
+                    text: $message, canRecord: isShoutout && takesRecordings, records: $records, isWriting: $isWriting)
                 ZStack {
-                    if !text.isEmpty { purpose }
+                    if takesRecordings || !text.isEmpty { purpose }
                 }
             }
         }
     }
+
+    private var takesRecordings: Bool { room.session.takesShoutouts && room.session.allowAudioShoutouts }
+
+    private var showsRecorder: Bool {
+        request == nil && room.canRequest && isShoutout && takesRecordings && records
+    }
+
+    private var note: RequestNote? {
+        if showsRecorder { return room.recorder.isReady ? .recording : nil }
+        return text.isEmpty ? nil : .text(text, isShoutout: isShoutout && room.session.takesShoutouts)
+    }
+
+    /// The user wants to send a shout-out, but there is none yet.
+    private var lacksShoutout: Bool { isShoutout && takesRecordings && note == nil }
 
     /// For whom the message is.
     private var purpose: some View {
@@ -185,14 +188,16 @@ struct RequestSheet: View {
                 }
                 .tint(Theme.accent)
             }
-            Text(
-                isShoutout
-                    ? "\(room.event.artist.name) can share it with everyone listening."
-                    : "Only \(room.event.artist.name) can read it."
-            )
-            .font(.system(size: 13))
-            .foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if isShoutout || !text.isEmpty {
+                Text(
+                    isShoutout
+                        ? "\(room.event.artist.name) can share it with everyone listening."
+                        : "Only \(room.event.artist.name) can read it."
+                )
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(.horizontal, 4)
     }
@@ -274,15 +279,18 @@ struct RequestSheet: View {
                 .sensoryFeedback(.selection, trigger: request.hasVoted)
             }
         } else if room.canRequest {
-            button("Request", symbol: nil, color: Theme.accent) {
+            button(problem == nil ? "Request" : "Try again", symbol: nil, color: Theme.accent) {
                 isRequesting = true
+                room.recorder.stop()
                 await run {
-                    try await room.send(song, message: text, isShoutout: isShoutout && room.session.takesShoutouts)
+                    try await room.send(song, note)
                     isWriting = false
                     withAnimation(.snappy) { wasSent = true }
                 }
                 isRequesting = wasSent
             }
+            .opacity(lacksShoutout ? 0.4 : 1)
+            .disabled(lacksShoutout)
         } else {
             RequestButtonLabel(
                 title: room.session.takesSongs ? "No requests left" : "Requests are closed",
@@ -378,9 +386,8 @@ struct SheetBackdrop: View {
 }
 
 struct RequestSent: View {
-    @Environment(RequestRoom.self) private var room
-    let song: Song
-    let isShoutout: Bool
+    let title: String
+    let detail: String
     @State private var isShown = false
 
     var body: some View {
@@ -393,10 +400,10 @@ struct RequestSent: View {
                 .scaleEffect(isShown ? 1 : 0.4)
                 .opacity(isShown ? 1 : 0)
                 .padding(.bottom, 14)
-            Text("Request sent")
+            Text(title)
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(.white)
-            Text("“\(song.title)” is in the queue of \(room.event.artist.name)\(isShoutout ? ", with your shout-out" : "").")
+            Text(detail)
                 .font(.system(size: 16))
                 .foregroundStyle(Theme.preview)
                 .multilineTextAlignment(.center)
