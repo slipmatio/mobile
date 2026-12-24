@@ -9,7 +9,6 @@ enum ChatScreen: Hashable, Identifiable {
     case profile(pid: String)
     case post(ChatMessage, in: Chat)
     case event(Event)
-    case settings
     // These four are about the live event that the user has joined.
     case eventMenu, listeners, eventArtist
     case track(NowPlaying)
@@ -21,7 +20,6 @@ enum ChatScreen: Hashable, Identifiable {
         case .profile(let pid): "profile/\(pid)"
         case .post(let message, _): "post/\(message.id)"
         case .event(let event): "event/\(event.id)"
-        case .settings: "settings"
         case .eventMenu: "menu"
         case .listeners: "listeners"
         case .eventArtist: "artist"
@@ -32,7 +30,7 @@ enum ChatScreen: Hashable, Identifiable {
     var chat: Chat? {
         switch self {
         case .chat(let chat), .channelInfo(let chat): chat
-        case .profile, .post, .event, .settings, .eventMenu, .listeners, .eventArtist, .track: nil
+        case .profile, .post, .event, .eventMenu, .listeners, .eventArtist, .track: nil
         }
     }
 
@@ -75,8 +73,6 @@ struct ChatScreenView: View {
         case .event(let event):
             EventView(event: event)
                 .toolbar(.hidden, for: .tabBar)
-        case .settings:
-            SettingsView()
         case .eventMenu:
             LiveMenu(open: open)
         case .listeners:
@@ -111,7 +107,7 @@ struct ChatListRow: Identifiable {
 
 struct ChatListView: View {
     @Binding var path: [ChatScreen]
-    @Environment(Session.self) private var session
+    @Binding var isNewChatOpen: Bool
     @Environment(ChatSession.self) private var chats
     @State private var search = ""
     @State private var problem: String?
@@ -122,7 +118,10 @@ struct ChatListView: View {
                 .miniPlayerInset()
                 .themedScreen()
                 .navigationTitle(chats.isConnected ? "Chats" : "Connecting…")
-                .toolbar { accountItem }
+                .logoInBar()
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { newChatButton }
+                }
                 .navigationDestination(for: ChatScreen.self) { screen in
                     ChatScreenView(screen: screen, path: path) { path.open($0) }
                 }
@@ -131,6 +130,12 @@ struct ChatListView: View {
         // For the back arrow, which is also on the colors of a live event. The screens set their own tint.
         .tint(.white)
         #endif
+        .sheet(isPresented: $isNewChatOpen) {
+            NewChatSheet { chat in
+                isNewChatOpen = false
+                path.open(.chat(chat))
+            }
+        }
         // The user can leave the open chat, here or on another device.
         .onChange(of: chats.loadCount) { path.removeAll { $0.chat.map { chats.chat($0.slug) == nil } == true } }
         .alert("Could not save the change", isPresented: hasProblem) {
@@ -212,33 +217,20 @@ struct ChatListView: View {
         #endif
     }
 
-    @ToolbarContentBuilder private var accountItem: some ToolbarContent {
-        #if os(iOS)
-        if #available(iOS 26, *) {
-            // The avatar is a full button, so it needs no glass around it.
-            ToolbarItem(placement: .topBarLeading) {
-                accountMenu
-                    .padding(.leading, -8)
-            }
-            .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .topBarLeading) { accountMenu }
-        }
-        #else
-        ToolbarItem(placement: .topBarLeading) { accountMenu }
-        #endif
-    }
-
-    private var accountMenu: some View {
-        Menu {
-            Button("Settings") { path.open(.settings) }
-            Button("Sign out") {
-                Task { await session.signOut() }
-            }
+    private var newChatButton: some View {
+        Button {
+            isNewChatOpen = true
         } label: {
-            Avatar(chats.account, size: 36)
+            #if os(Android)
+            Symbol("square.and.pencil", size: 24)
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+            #else
+            Symbol("square.and.pencil", size: 18)
+                .foregroundStyle(.white)
+            #endif
         }
-        .accessibilityLabel("Account")
+        .accessibilityLabel("New chat")
     }
 
     private var hasProblem: Binding<Bool> {
@@ -296,16 +288,7 @@ struct ChatRow: View {
 
     private var avatar: some View {
         ChatAvatar(chat: chat, size: 58)
-            .overlay(alignment: .bottomTrailing) {
-                if let pid = chat.personPID, chats.onlinePIDs.contains(pid) {
-                    Circle()
-                        .fill(.green)
-                        .frame(width: 13, height: 13)
-                        .padding(2.5)
-                        .background(Theme.background)
-                        .clipShape(Circle())
-                }
-            }
+            .onlineDot(chat.personPID.map { chats.onlinePIDs.contains($0) } == true)
     }
 
     /// The sender has a line of its own in a channel, as in Telegram.

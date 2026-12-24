@@ -37,10 +37,13 @@ struct Avatar: View {
     #if !os(Android)
     /// The avatar for a menu, which shows no other views than images.
     func image() async -> Image? {
+        await prepare()
+        return drawn()
+    }
+
+    /// Loads the photo, so that `drawn` can show it.
+    func prepare() async {
         if let photoURL { await RemotePhoto.prepare(photoURL, maxPixels: maxPixels) }
-        let renderer = ImageRenderer(content: self)
-        renderer.scale = 3
-        return renderer.cgImage.map { Image(decorative: $0, scale: 3) }
     }
     #endif
 
@@ -62,6 +65,12 @@ extension Avatar {
             colorKey: account.pid, size: size)
     }
 
+    init(_ friend: Friend, size: CGFloat) {
+        self.init(
+            photoURL: friend.photoUrl.flatMap { URL(string: $0) }, initials: Self.initials(of: friend.username),
+            colorKey: friend.pid, size: size)
+    }
+
     /// The artist whose channel a chat is.
     @MainActor init(artist name: String, of chat: Chat, size: CGFloat) {
         self.init(photoURL: chat.photoURL, initials: Self.initials(of: name), colorKey: name, size: size)
@@ -77,6 +86,51 @@ extension Avatar {
                 colorKey: message.pid, size: size)
         }
     }
+}
+
+/// The avatar of the user in the tab bar. The ring tells that the tab is selected.
+struct AccountIcon: View {
+    let account: Account
+    let isSelected: Bool
+    /// With the room for the ring.
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            Avatar(account, size: size * 0.8)
+            if isSelected {
+                Circle()
+                    .stroke(Theme.accent, lineWidth: size * 0.06)
+                    .frame(width: size * 0.94, height: size * 0.94)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+extension View {
+    /// A green dot at the edge of an avatar. `background` is the color behind the avatar.
+    func onlineDot(_ isOnline: Bool, on background: Color = Theme.background) -> some View {
+        overlay(alignment: .bottomTrailing) {
+            if isOnline {
+                Circle()
+                    .fill(.green)
+                    .frame(width: 13, height: 13)
+                    .padding(2.5)
+                    .background(background)
+                    .clipShape(Circle())
+            }
+        }
+    }
+
+    #if !os(Android)
+    /// The view as an image, for menus and tabs.
+    func drawn() -> Image? {
+        let renderer = ImageRenderer(content: self)
+        renderer.scale = 3
+        return renderer.cgImage.map { Image(decorative: $0, scale: 3) }
+    }
+    #endif
 }
 
 struct ChatAvatar: View {

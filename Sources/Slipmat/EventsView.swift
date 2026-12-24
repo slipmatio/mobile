@@ -16,6 +16,7 @@ struct EventsView: View {
                 .miniPlayerInset()
                 .themedScreen()
                 .navigationTitle("Events")
+                .logoInBar()
                 .navigationDestination(for: Event.self) { EventView(event: $0) }
         }
         #if os(Android)

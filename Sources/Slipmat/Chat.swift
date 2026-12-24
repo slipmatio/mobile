@@ -34,6 +34,22 @@ struct ChatArtist: Equatable {
     let name: String
 }
 
+/// A channel that anyone can join.
+struct PublicChannel: Decodable, Identifiable {
+    let slug: String
+    let name: String
+    let topic: String?
+    let memberCount: Int
+
+    var id: String { slug }
+}
+
+/// With whom and where the user can chat.
+struct ChatDirectory {
+    let channels: [PublicChannel]
+    let friends: [Friend]
+}
+
 /// What a channel is about, and who is in it.
 struct Room: Decodable {
     let topic: String?

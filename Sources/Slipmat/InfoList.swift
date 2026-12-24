@@ -32,7 +32,11 @@ struct InfoList<Header: View, Content: View>: View {
         .scrollContentBackground(.hidden)
         #if !os(Android)
         // The bar of Android is opaque and would cut the light.
-        .background(alignment: .top) { light }
+        .background(alignment: .top) {
+            HeaderLight(color: backdrop.color, photo: backdrop.photo)
+                .opacity(hasScrolledPastName ? 0 : 1)
+                .animation(.easeOut(duration: 0.3), value: hasScrolledPastName)
+        }
         #endif
         .themedScreen()
         .navigationBarTitleDisplayMode(.inline)
@@ -51,25 +55,29 @@ struct InfoList<Header: View, Content: View>: View {
         .fullScreenCover(item: $photo) { PhotoViewer(url: $0.url) }
         .problemAlert($problem)
     }
+}
 
-    #if !os(Android)
-    private var light: some View {
+#if !os(Android)
+/// The light of a photo at the top of a screen.
+struct HeaderLight: View {
+    let color: Color
+    let photo: URL?
+
+    var body: some View {
         ZStack {
-            backdrop.color.opacity(0.6)
+            color.opacity(0.6)
             // The size of a small avatar, which is already in the cache.
-            if let url = backdrop.photo { RemotePhoto(url: url, maxPixels: 192) }
+            if let photo { RemotePhoto(url: photo, maxPixels: 192) }
         }
         .frame(height: 340)
         .clipped()
         .blur(radius: 60, opaque: true)
         .mask(LinearGradient(colors: [.black.opacity(0.42), .clear], startPoint: .top, endPoint: .bottom))
         .ignoresSafeArea()
-        .opacity(hasScrolledPastName ? 0 : 1)
-        .animation(.easeOut(duration: 0.3), value: hasScrolledPastName)
         .accessibilityHidden(true)
     }
-    #endif
 }
+#endif
 
 /// Why something that the user did had no effect.
 struct ActionProblem {
@@ -360,7 +368,7 @@ extension View {
         #endif
     }
 
-    @ViewBuilder fileprivate func onScroll(past distance: CGFloat, isPast: Binding<Bool>) -> some View {
+    @ViewBuilder func onScroll(past distance: CGFloat, isPast: Binding<Bool>) -> some View {
         if #available(iOS 18, macOS 15, *) {
             onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > distance }) {
                 isPast.wrappedValue = $1

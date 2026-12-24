@@ -54,6 +54,28 @@ extension Color {
 }
 
 extension View {
+    /// Shows the Slipmat logo in the bar of the main screen of a tab.
+    func logoInBar() -> some View {
+        let logo = Image("SlipmatLogo", bundle: .module)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 34, height: 34)
+            .accessibilityHidden(true)
+        return toolbar {
+            #if os(iOS)
+            if #available(iOS 26, *) {
+                // It is not a button, so it has no glass around it.
+                ToolbarItem(placement: .topBarLeading) { logo.padding(.leading, -5) }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarLeading) { logo }
+            }
+            #else
+            ToolbarItem(placement: .topBarLeading) { logo }
+            #endif
+        }
+    }
+
     func themedScreen() -> some View {
         let screen = background(Theme.background.ignoresSafeArea())
         #if os(Android)

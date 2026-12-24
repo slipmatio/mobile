@@ -3,7 +3,7 @@ import SwiftUI
 /// The app after sign-in: one tab for each main part.
 struct MainView: View {
     private enum Tab: Hashable {
-        case events, chat, community
+        case events, chat, community, you
     }
 
     @Environment(Session.self) private var session
@@ -14,10 +14,14 @@ struct MainView: View {
     @State private var push = Push.shared
     #if os(iOS)
     @Namespace private var namespace
+    @State private var plainOwnIcon: Image?
+    @State private var selectedOwnIcon: Image?
     #endif
     @State private var tab = Tab.chat
     @State private var eventPath: [Event] = []
     @State private var chatPath: [ChatScreen] = []
+    @State private var ownPath: [ChatScreen] = []
+    @State private var isNewChatOpen = false
     @State private var width = WindowWidthKey.defaultValue
     @State private var focus = MessageFocus()
 
@@ -27,17 +31,21 @@ struct MainView: View {
                 .tabItem { SymbolLabel("Events", symbol: "waveform") }
                 .badge(chats.events.live.count)
                 .tag(Tab.events)
-            ChatListView(path: $chatPath)
+            ChatListView(path: $chatPath, isNewChatOpen: $isNewChatOpen)
                 .tabItem { SymbolLabel("Chat", symbol: "bubble.left.fill") }
                 .badge(chats.unreadCount)
                 .tag(Tab.chat)
-            PlaceholderView(title: "Community", symbol: "person.2.fill")
+            CommunityView()
                 .tabItem { SymbolLabel("Community", symbol: "person.2.fill") }
                 .tag(Tab.community)
+            SettingsView(path: $ownPath, openChat: show)
+                .tabItem { Label { Text("You") } icon: { ownIcon } }
+                .tag(Tab.you)
         }
         #if os(iOS)
-        .miniPlayerAccessory(
-            isVisible: chats.live.event != nil && (tab != .chat || chatPath.isEmpty), namespace: namespace)
+        .miniPlayerAccessory(isVisible: chats.live.event != nil && !isTabBarHidden, namespace: namespace)
+        // The photo can fail to load without a connection.
+        .task(id: chats.isConnected ? chats.account.photoUrl : nil) { await drawOwnIcons() }
         #endif
         .tint(Theme.accent)
         #if os(Android)
@@ -105,6 +113,36 @@ struct MainView: View {
         }
     }
 
+    #if os(iOS)
+    private var isTabBarHidden: Bool {
+        switch tab {
+        case .chat: !chatPath.isEmpty
+        case .you: !ownPath.isEmpty
+        case .events, .community: false
+        }
+    }
+
+    /// iOS shows only plain images in a tab.
+    private var ownIcon: Image? { tab == .you ? selectedOwnIcon : plainOwnIcon }
+
+    private func drawOwnIcons() async {
+        func draw() {
+            func icon(isSelected: Bool) -> Image? {
+                AccountIcon(account: chats.account, isSelected: isSelected, size: 30).drawn()?.renderingMode(.original)
+            }
+            plainOwnIcon = icon(isSelected: false)
+            selectedOwnIcon = icon(isSelected: true)
+        }
+        // The initials, until the photo is here.
+        if plainOwnIcon == nil { draw() }
+        await Avatar(chats.account, size: 30).prepare()
+        draw()
+    }
+    #else
+    /// See `SymbolLabel` for the size.
+    private var ownIcon: some View { AccountIcon(account: chats.account, isSelected: tab == .you, size: 19) }
+    #endif
+
     /// The system closes sockets in the background, except while the app plays.
     private var staysConnected: Bool { scenePhase != .background || LivePlayer.shared.isOn }
 
@@ -136,6 +174,7 @@ struct MainView: View {
             return
         }
         push.tapped = nil
+        isNewChatOpen = false
         if let id = tap.notificationID { push.markRead(id, api) }
     }
 
@@ -192,25 +231,5 @@ extension EnvironmentValues {
     var windowWidth: CGFloat {
         get { self[WindowWidthKey.self] }
         set { self[WindowWidthKey.self] = newValue }
-    }
-}
-
-struct PlaceholderView: View {
-    let title: String
-    let symbol: String
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                Symbol(symbol, size: 44)
-                Text("Coming soon")
-                    .font(.headline)
-            }
-            .foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .miniPlayerInset()
-            .themedScreen()
-            .navigationTitle(title)
-        }
     }
 }

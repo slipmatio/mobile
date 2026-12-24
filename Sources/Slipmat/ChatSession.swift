@@ -9,7 +9,7 @@ import SwiftUI
 
 /// All chats of the user, kept up to date over one WebSocket that reconnects when it drops.
 @MainActor @Observable final class ChatSession {
-    private(set) var account: Account
+    private(set) var account: Account { didSet { store.update(account) } }
     let events: EventStore
     let requests: RequestStore
     let live: LiveStore
@@ -438,7 +438,12 @@ import SwiftUI
     }
 
     private func show(_ audience: LiveAudience) {
-        profiles.merge(audience.profiles ?? [:]) { $1 }
+        // These are the profiles for strangers, without the names that only friends see.
+        profiles.merge(audience.profiles ?? [:]) { known, new in
+            var profile = new
+            profile.name = new.name ?? known.name
+            return profile
+        }
         var audience = audience
         audience.profiles = nil
         allChats.first { $0.slug == audience.channelSlug }?.audience = audience
@@ -486,10 +491,7 @@ import SwiftUI
         let liveChat = live.chat
         async let currentAccount = try? api.account()
         let reply: Reply = try await API.decode(api.post("chat/bootstrap/", [String: String]()))
-        if let currentAccount = await currentAccount {
-            account = currentAccount
-            store.update(currentAccount)
-        }
+        if let currentAccount = await currentAccount { account = currentAccount }
         ignoredPIDs = Set(reply.ignoredPids ?? [])
         let known = allChats
         let current = (reply.channels ?? []).filter { $0.isListed || $0.slug == liveChat?.slug }.map { summary in
@@ -550,7 +552,13 @@ import SwiftUI
             await loadProfiles(left)
         case "chat.user_profile_update":
             // The profile in the message is the one for strangers, without the names that only friends see.
-            if let pid = value["user"]?["pid"]?.stringValue, profiles[pid] != nil { await loadProfiles([pid]) }
+            guard let pid = value["user"]?["pid"]?.stringValue else { return }
+            // Slipmat sends the update once for each chat of the user, and one request is enough.
+            if pid == account.pid, value["user"]?["photoUrl"]?.stringValue != account.photoUrl,
+               let current = try? await api.account() {
+                account = current
+            }
+            if profiles[pid] != nil { await loadProfiles([pid]) }
         case "chat.user_join", "chat.user_part", "chat.channel_update", "chat.privilege_change", "chat.user_banned",
              "chat.user_unbanned":
             guard let chat, chat.room != nil else { return }
@@ -720,6 +728,15 @@ extension ChatSession {
 
     func loadUnknownProfiles(_ pids: [String]) async {
         await loadProfiles(Set(pids).filter { profiles[$0] == nil })
+    }
+
+    /// All public channels and all friends, by name.
+    func directory() async throws -> ChatDirectory {
+        async let channels: [PublicChannel] = API.decode(api.get("chat/channels/"))
+        async let friends: [Friend] = API.decode(api.get("account/friends/"))
+        return try await ChatDirectory(
+            channels: channels.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending },
+            friends: friends.sorted { $0.username.localizedCaseInsensitiveCompare($1.username) == .orderedAscending })
     }
 
     /// Opens the direct messages with a person, and makes them if there are none.
