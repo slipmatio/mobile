@@ -70,12 +70,12 @@ struct SearchResults: View {
         return rows
     }
 
-    /// Without what the artist has.
+    /// Without what the artist has. Spotify can find two artists of one name, and the ID of an artist is the name.
     private var newFromSpotify: [Song] {
         var known = Set(songs.map(Self.key))
-        let names = Set(artists.map(\.name.folded))
+        var names = Set(artists.map(\.name.folded))
         return spotify.filter {
-            $0.target.isArtist ? !names.contains($0.title.folded) : known.insert(Self.key($0)).inserted
+            $0.target.isArtist ? names.insert($0.title.folded).inserted : known.insert(Self.key($0)).inserted
         }
     }
 
