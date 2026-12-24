@@ -93,8 +93,8 @@ struct DraftPhoto: Identifiable {
     private(set) var olderCursor: String?
     /// `nil` until the user opens the chat.
     var room: Room?
-    /// ElvisBot is never a member of a chat, but he answers in the chats of some live events.
-    var hasElvisBot = false
+    /// `nil` if the chat has no live event.
+    var audience: LiveAudience?
     /// The text that the user has written but not sent.
     var draft = "" { didSet { save() } }
     private(set) var draftPhotos: [DraftPhoto] = [] {
@@ -119,7 +119,7 @@ struct DraftPhoto: Identifiable {
     var unreadCount: Int { readState?.unreadCount ?? 0 }
     var mentionCount: Int { readState?.mentionCount ?? 0 }
     /// Whom a message can mention.
-    var mentionablePIDs: [String] { (room?.members ?? []) + (hasElvisBot ? [Profile.botPID] : []) }
+    var mentionablePIDs: [String] { (room?.members ?? []) + (audience?.elvisbot == true ? [Profile.botPID] : []) }
 
     /// The newest photos of the messages that are loaded, because Slipmat has no list of all photos.
     var recentPhotos: [PhotoItem] {

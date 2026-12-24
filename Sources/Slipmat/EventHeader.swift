@@ -196,7 +196,7 @@ struct EventArtwork: View {
             Symbol("waveform", size: height * 0.4)
                 .foregroundStyle(.white.opacity(0.5))
             if let url {
-                RemotePhoto(url: isLarge ? Self.large(url) : url, maxPixels: isLarge ? 1200 : 384)
+                RemotePhoto(url: isLarge ? url.forLargeView : url, maxPixels: isLarge ? 1200 : 384)
                     .id(url)
             }
         }
@@ -207,9 +207,11 @@ struct EventArtwork: View {
         }
         .accessibilityHidden(true)
     }
+}
 
+extension URL {
     /// The same photo. For the reason, see "a small photo has rough edges" in `learnings.md`.
-    private static func large(_ url: URL) -> URL { URL(string: "\(url)#large") ?? url }
+    var forLargeView: URL { URL(string: "\(self)#large") ?? self }
 }
 
 /// The artwork as light behind an event.

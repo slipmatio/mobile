@@ -15,6 +15,7 @@ struct LiveView: View {
     @Environment(ChatSession.self) private var chats
     @Environment(RequestStore.self) private var requests
     @State private var requestRoom: RequestRoom?
+    @State private var problem: ActionProblem?
     #if os(Android)
     @State private var isLandscape = false
     @State private var isKeyboardOpen = false
@@ -67,6 +68,10 @@ struct LiveView: View {
         .task(id: RequestSource(event: live.event, loadCount: chats.loadCount)) {
             if let event = live.event { await requests.follow(event) }
         }
+        .task(id: "\(live.event?.artist.slug ?? "") \(chats.loadCount)") {
+            if let artist = live.event?.artist { try? await chats.follows.load(artist.slug) }
+        }
+        .problemAlert($problem)
         .sheet(item: $screen) { LiveScreens(first: $0, openChat: show) }
     }
 
@@ -114,7 +119,9 @@ struct LiveView: View {
                 VStack(spacing: 0) {
                     if !isWide {
                         VStack(spacing: 0) {
-                            if !hidesStage, let artist = live.event?.artist { strip(artist) }
+                            if !hidesStage, let artist = live.event?.artist {
+                                LiveArtistStrip(artist: artist, problem: $problem) { show(.eventArtist) }
+                            }
                         }
                         chat(isTyping: isTyping)
                             .environment(\.windowWidth, geometry.size.width)
@@ -219,6 +226,7 @@ struct LiveView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             airStatus
             if isWide {
+                if let artist = live.event?.artist { FollowButton(artist: artist, problem: $problem) }
                 Button {
                     withAnimation(.snappy(duration: 0.3)) { showsWideChat.toggle() }
                 } label: {
@@ -269,22 +277,6 @@ struct LiveView: View {
     private static func airTime(since start: Date, _ now: Date) -> String {
         let time = Duration.seconds(max(0, Int(now.timeIntervalSince(start))))
         return time.formatted(.time(pattern: time < .seconds(3600) ? .minuteSecond : .hourMinuteSecond))
-    }
-
-    private func strip(_ artist: Event.Artist) -> some View {
-        HStack(spacing: 12) {
-            Avatar(
-                photoURL: artist.photo, initials: Avatar.initials(of: artist.name), colorKey: artist.slug, size: 44)
-            Text(artist.name)
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Color.black.opacity(0.4))
-        .overlay(alignment: .bottom) { Color.white.opacity(0.08).frame(height: 1) }
     }
 
     private var backdrop: some View {
@@ -347,6 +339,50 @@ struct LiveView: View {
         }
         .buttonStyle(.plain)
         .padding(.top, 12)
+    }
+}
+
+/// The artist below the video.
+struct LiveArtistStrip: View {
+    @Environment(ChatSession.self) private var chats
+    let artist: Event.Artist
+    @Binding var problem: ActionProblem?
+    let open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: open) {
+                HStack(spacing: 12) {
+                    Avatar(
+                        photoURL: artist.photo, initials: Avatar.initials(of: artist.name), colorKey: artist.slug,
+                        size: 44)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(artist.name)
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(.white)
+                        if chats.follows.isFollowing(artist.slug) == true {
+                            HStack(spacing: 4) {
+                                Symbol("checkmark", size: 10)
+                                Text("Following")
+                                    .font(.system(size: 13, weight: .medium))
+                            }
+                            .foregroundStyle(Theme.muted)
+                        }
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                #if !os(Android)
+                .contentShape(Rectangle())
+                #endif
+            }
+            .buttonStyle(.plain)
+            FollowButton(artist: artist, problem: $problem)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.black.opacity(0.4))
+        .overlay(alignment: .bottom) { Color.white.opacity(0.08).frame(height: 1) }
     }
 }
 
@@ -433,7 +469,10 @@ struct LiveScreens: View {
                     ChatScreenView(screen: screen, path: [first] + path, open: open)
                 }
         }
+        .presentationDetents(first == .eventMenu && path.isEmpty ? [.height(LiveMenu.height)] : [.large])
         #if os(Android)
+        // Skip draws the handle above the sheet.
+        .presentationDragIndicator(.hidden)
         .tint(.white)
         #endif
         .preferredColorScheme(.dark)

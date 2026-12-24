@@ -6,6 +6,8 @@ struct MessageComposer: View {
     @Binding var caret: Int?
     let open: (ChatScreen) -> Void
     let openPhoto: (URL) -> Void
+    /// `nil` if the chat has no menu.
+    var openMenu: (() -> Void)?
     @State private var problem: String?
     /// What a command has done. It goes away by itself.
     @State private var confirmation: String?
@@ -28,6 +30,16 @@ struct MessageComposer: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
+                if let openMenu {
+                    Button(action: openMenu) {
+                        Symbol("line.3.horizontal", size: 18)
+                            .foregroundStyle(.white)
+                            .frame(width: 42, height: 42)
+                            .glassCircle()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Menu")
+                }
                 AttachButton(
                     limit: Chat.maxDraftPhotos - chat.draftPhotos.count, isChoosing: $isChoosingPhotos, attach: attach)
                 field

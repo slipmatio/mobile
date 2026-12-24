@@ -13,6 +13,7 @@ import SwiftUI
     let events: EventStore
     let requests: RequestStore
     let live: LiveStore
+    let follows: FollowStore
     let notificationSettings: NotificationSettings
     private(set) var isConnected = false
     private(set) var pinnedSlugs: [String] = [] { didSet { store.save(pins: pinnedSlugs) } }
@@ -51,6 +52,7 @@ import SwiftUI
         events = EventStore(api: api)
         requests = RequestStore(api: api, pid: account.pid)
         live = LiveStore(api: api)
+        follows = FollowStore(api: api)
         notificationSettings = NotificationSettings(api: api)
         self.store = store
         let send: (String) -> Void = { [weak self] frame in
@@ -414,7 +416,9 @@ import SwiftUI
 
     private func show(_ audience: LiveAudience) {
         profiles.merge(audience.profiles ?? [:]) { $1 }
-        allChats.first { $0.slug == audience.channelSlug }?.hasElvisBot = audience.elvisbot == true
+        var audience = audience
+        audience.profiles = nil
+        allChats.first { $0.slug == audience.channelSlug }?.audience = audience
     }
 
     private func listen(to socket: URLSessionWebSocketTask, onConnect: () -> Void) async throws {

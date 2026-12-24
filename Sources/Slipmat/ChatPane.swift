@@ -45,7 +45,9 @@ struct ChatPane: View {
             VStack(spacing: 0) {
                 if showsHype { HypeBar() }
             }
-            MessageComposer(chat: chat, caret: $caret, open: open) { photo = PhotoItem(url: $0) }
+            MessageComposer(
+                chat: chat, caret: $caret, open: open, openPhoto: { photo = PhotoItem(url: $0) },
+                openMenu: isLive ? { open(.eventMenu) } : nil)
         }
         .onChange(of: chat.draft) {
             if isLive { chats.live.heartbeat.markActivity() }

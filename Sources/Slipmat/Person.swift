@@ -1,7 +1,7 @@
 import Foundation
 
 /// A person as the API sends them.
-struct Profile: Decodable, Identifiable {
+struct Profile: Decodable, Identifiable, Equatable {
     let pid: String
     let nick: String
     /// The real name, if the person shows it to the user.

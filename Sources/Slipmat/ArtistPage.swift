@@ -133,7 +133,6 @@ struct ArtistBarTitle: View {
 struct ArtistFacts: View {
     @Environment(RequestRoom.self) private var room
     @Environment(RequestNavigation.self) private var navigation
-    @Environment(\.openURL) private var openURL
     let artist: SongArtist
     @State private var showsBio = false
 
@@ -147,7 +146,7 @@ struct ArtistFacts: View {
             }
             anySong
             if !artist.bio.isEmpty { bio }
-            if !links.isEmpty { linkButtons }
+            if !links.isEmpty { ServiceLinkButtons(links: links) }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("Songs")
                     .font(.system(size: 22, weight: .bold))
@@ -222,8 +221,14 @@ struct ArtistFacts: View {
         return links.filter { names.insert($0.name).inserted }
             .sorted { ($0.player == nil ? 1 : 0) < ($1.player == nil ? 1 : 0) }
     }
+}
 
-    private var linkButtons: some View {
+/// The sites of an artist, which open outside the app.
+struct ServiceLinkButtons: View {
+    @Environment(\.openURL) private var openURL
+    let links: [ServiceLink]
+
+    var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(links, id: \.url) { link in
@@ -250,7 +255,7 @@ struct ArtistFacts: View {
     }
 }
 
-private extension View {
+extension View {
     /// Otherwise iOS blurs the top of the photo.
     @ViewBuilder func withoutTopBlur() -> some View {
         #if os(iOS)

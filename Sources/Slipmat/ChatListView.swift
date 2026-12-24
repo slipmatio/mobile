@@ -9,6 +9,8 @@ enum ChatScreen: Hashable, Identifiable {
     case profile(pid: String)
     case post(ChatMessage, in: Chat)
     case settings
+    // These three are about the live event that the user has joined.
+    case eventMenu, listeners, eventArtist
 
     var id: String {
         switch self {
@@ -17,13 +19,16 @@ enum ChatScreen: Hashable, Identifiable {
         case .profile(let pid): "profile/\(pid)"
         case .post(let message, _): "post/\(message.id)"
         case .settings: "settings"
+        case .eventMenu: "menu"
+        case .listeners: "listeners"
+        case .eventArtist: "artist"
         }
     }
 
     var chat: Chat? {
         switch self {
         case .chat(let chat), .channelInfo(let chat): chat
-        case .profile, .post, .settings: nil
+        case .profile, .post, .settings, .eventMenu, .listeners, .eventArtist: nil
         }
     }
 
@@ -65,6 +70,12 @@ struct ChatScreenView: View {
             PostView(message: message, chat: chat)
         case .settings:
             SettingsView()
+        case .eventMenu:
+            LiveMenu(open: open)
+        case .listeners:
+            ListenersView { open(.profile(pid: $0)) }
+        case .eventArtist:
+            LiveArtistView()
         }
     }
 }

@@ -229,10 +229,20 @@ extension LiveStore {
 }
 
 /// Who is in a live event. The socket leaves out the profiles that it has already sent.
-struct LiveAudience: Decodable {
+struct LiveAudience: Decodable, Equatable {
     let channelSlug: String
-    let profiles: [String: Profile]?
+    var profiles: [String: Profile]?
+    /// ElvisBot is never a member of a chat, and not in `active`, but he answers in the chats of some events.
     let elvisbot: Bool?
+    let active: [String]?
+    /// They listen too, but have not touched the page for a while.
+    let idling: [String]?
+    let offline: [String]?
+    /// The listeners without an account.
+    let lurkerCount: Int?
+
+    var listeningPIDs: [String] { (active ?? []) + (idling ?? []) }
+    var listenerCount: Int { listeningPIDs.count + (lurkerCount ?? 0) }
 }
 
 /// The page of an event, for the user who asks.

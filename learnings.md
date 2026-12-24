@@ -321,6 +321,11 @@ change their opacity.
 Skip's `shadow` draws the whole view again as the shadow, with its text and photos. Put the shadow
 on a plain shape in the `background`.
 
+## Android: a view does not change when its store changes
+
+The file of the `@Observable` class needs `import SkipFuse`. `import Observation` alone compiles, but
+Android then does not see the changes.
+
 ## Android: "Private views cannot be bridged to Android"
 
 A `View` struct cannot be `private`. A private property or function that returns a view can.
