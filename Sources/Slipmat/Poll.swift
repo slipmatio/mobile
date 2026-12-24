@@ -41,9 +41,10 @@ struct Poll: Decodable, Identifiable, Equatable {
     /// The options that the next vote takes.
     private(set) var selection: Set<String> = []
     private(set) var isVoting = false
-    /// Shows only a bar with the question.
+    /// Shows only a pill with the question.
     var isSmall = false
-    private var dismissedID: String?
+    /// The closed poll that the user has removed.
+    private var removedID: String?
     @ObservationIgnored private var eventID: String?
     /// Grows with each message about the poll. An answer that was on its way at that time has older numbers.
     @ObservationIgnored private(set) var revision = 0
@@ -55,7 +56,7 @@ struct Poll: Decodable, Identifiable, Equatable {
 
     /// The poll on the page.
     var visible: Poll? {
-        guard let poll, poll.isActive, poll.id != dismissedID else { return nil }
+        guard let poll, poll.isActive, poll.id != removedID else { return nil }
         return poll
     }
 
@@ -113,18 +114,21 @@ struct Poll: Decodable, Identifiable, Equatable {
         }
     }
 
-    func dismiss() { dismissedID = poll?.id }
+    /// Only for a closed poll. An open one must stay where the user can find it.
+    func remove() { removedID = poll?.id }
 
     private func show(_ answer: Answer, since revision: Int) {
         guard answer.poll.eventId == eventID else { return }
         let isNew = answer.poll.id != poll?.id
+        let hadVoted = !ownVotes.isEmpty
         if revision == self.revision {
             replace(answer.poll)
         } else if isNew {
             return
         }
         ownVotes = Set(answer.myVotes)
-        if isNew { isSmall = showsResults }
+        // The user has no more reason to cover the video.
+        if isNew || !hadVoted, !ownVotes.isEmpty { isSmall = true }
     }
 
     private func replace(_ poll: Poll?) {

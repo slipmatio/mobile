@@ -16,7 +16,7 @@ struct LiveView: View {
     @Environment(RequestStore.self) private var requests
     @State private var requestRoom: RequestRoom?
     @State private var problem: ActionProblem?
-    @State private var composerHeight: CGFloat = 0
+    private static let titleHeight: CGFloat = 62
     #if os(Android)
     @State private var isLandscape = false
     @State private var isKeyboardOpen = false
@@ -135,14 +135,31 @@ struct LiveView: View {
                             .environment(\.windowWidth, geometry.size.width)
                     }
                 }
-                .overlay {
-                    if !isWide { pollCard(isTyping: isTyping) }
+            }
+            // Beside the stage and not in it, because the open poll can be higher than the video.
+            .overlay(alignment: .topLeading) {
+                if !hidesStage, live.stage != .hold {
+                    let videoWidth = geometry.size.width - (isWide && showsWideChat ? chatWidth : 0)
+                    PollLayer(polls: live.polls, problem: $problem)
+                        .frame(
+                            width: isWide ? min(400, videoWidth - 32) : videoWidth - 16,
+                            height: isWide
+                                ? max(0, geometry.size.height - Self.titleHeight - 8)
+                                : height + LiveStrip.height + LiveChatBar.height - 16
+                        )
+                        .padding(.top, Self.titleHeight + (isWide ? insets.top : 8))
+                        .padding(.leading, isWide ? insets.leading + 16 : 8)
                 }
+            }
+            .overlay(alignment: .top) {
+                DropTitle(drop: live.drop)
+                    .frame(height: height)
+                    .clipped()
+                    .padding(.top, isWide ? 0 : Self.titleHeight)
             }
             VStack(spacing: 0) {
                 if isWide, showsWideChat {
                     chat(isTyping: isTyping)
-                        .overlay { pollCard(isTyping: isTyping) }
                         .environment(\.windowWidth, chatWidth)
                         .frame(width: chatWidth, height: chatHeight)
                         // The colors of the rows would run into the safe area.
@@ -151,15 +168,6 @@ struct LiveView: View {
                         .padding(.trailing, insets.trailing)
                         .background(Color.black.opacity(0.35))
                 }
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if isWide, !showsWideChat {
-                PollLayer(polls: live.polls, isSmall: live.polls.isSmall, problem: $problem)
-                    .frame(width: min(360, geometry.size.width * 0.5))
-                    .padding(.top, insets.top + 62)
-                    .padding(.leading, insets.leading + 16)
-                    .padding(.bottom, insets.bottom + 12)
             }
         }
         .ignoresSafeArea(edges: isWide ? .all : [])
@@ -186,37 +194,18 @@ struct LiveView: View {
             }
     }
 
-    /// Over everything between the video and the composer. The bar is in `chat`, below the strip.
-    private func pollCard(isTyping: Bool) -> some View {
-        PollLayer(polls: live.polls, isSmall: live.polls.isSmall || isTyping, hasBar: false, problem: $problem)
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, composerHeight + 8)
-    }
-
     private func chat(isTyping: Bool) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 if !isTyping { LiveChatBar(live: live) { requestRoom = $0 } }
             }
             ZStack { messages(isTyping: isTyping) }
-                .overlay {
-                    PollLayer(
-                        polls: live.polls, isSmall: live.polls.isSmall || isTyping, hasCard: false, problem: $problem
-                    )
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
-                }
         }
     }
 
     @ViewBuilder private func messages(isTyping: Bool) -> some View {
         if let chat = live.chat {
-            let hasPollBar = live.polls.visible != nil && (live.polls.isSmall || isTyping)
-            ChatPane(
-                chat: chat, isLive: true, showsHype: live.takesHype && !isTyping,
-                topInset: hasPollBar ? PollBar.height + 8 : 0, composerResized: { composerHeight = $0 }, open: show
-            )
+            ChatPane(chat: chat, isLive: true, showsHype: live.takesHype && !isTyping, open: show)
                 .id(chat.slug)
         } else {
             VStack(spacing: 12) {
@@ -280,7 +269,7 @@ struct LiveView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .frame(height: Self.titleHeight)
     }
 
     @ViewBuilder private var airStatus: some View {
@@ -425,6 +414,7 @@ struct LiveArtistStrip: View {
 
 /// What the chat is about, the hype of everyone, and the way to the song requests.
 struct LiveChatBar: View {
+    static let height: CGFloat = 46
     @Environment(RequestStore.self) private var requests
     let live: LiveStore
     let openRequests: (RequestRoom) -> Void
@@ -477,7 +467,7 @@ struct LiveChatBar: View {
         }
         .lineLimit(1)
         .padding(.horizontal, 16)
-        .frame(minHeight: 46)
+        .frame(minHeight: Self.height)
         .background(Color.black.opacity(0.55))
     }
 }
@@ -574,7 +564,6 @@ struct LiveStage: View {
                 }
             }
             .animation(.easeInOut(duration: 0.5), value: live.stage)
-            DropTitle(drop: live.drop)
         }
         .clipped()
         #if !os(Android)

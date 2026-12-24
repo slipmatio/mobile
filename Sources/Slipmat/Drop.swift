@@ -144,14 +144,18 @@ struct DropTitle: View {
     private static let farScale: CGFloat = 2.8
     @State private var scale = Self.farScale
     @State private var opacity = 0.0
+    /// Android hides what is behind the word from screen readers, also while the word is transparent.
+    @State private var isShown = false
 
     var body: some View {
         GeometryReader { space in
             let size = space.size.width * 0.25
             ZStack {
-                word(size, Self.red).blur(radius: 26)
-                word(size, Self.red).blur(radius: 8)
-                word(size, .white)
+                if isShown {
+                    word(size, Self.red).blur(radius: 26)
+                    word(size, Self.red).blur(radius: 8)
+                    word(size, .white)
+                }
             }
             .frame(width: space.size.width, height: space.size.height)
             .scaleEffect(scale)
@@ -162,7 +166,15 @@ struct DropTitle: View {
         #endif
         .accessibilityHidden(true)
         .onChange(of: drop.hitCount) {
-            Task { if reduceMotion { await fade() } else { await slam() } }
+            Task {
+                isShown = true
+                scale = Self.farScale
+                // The word must be there before it can move.
+                try? await Task.sleep(for: .milliseconds(50))
+                if reduceMotion { await fade() } else { await slam() }
+                try? await Task.sleep(for: .seconds(1))
+                isShown = false
+            }
         }
     }
 
@@ -185,8 +197,6 @@ struct DropTitle: View {
             scale = 1.35
             opacity = 0
         }
-        try? await Task.sleep(for: .seconds(1))
-        scale = Self.farScale
     }
 
     private func fade() async {
