@@ -6,19 +6,16 @@ struct ChatView: View {
     @Environment(RequestStore.self) private var requests
     let chat: Chat
     let open: (ChatScreen) -> Void
-    @State private var problem: String?
-    @State private var photo: PhotoItem?
     /// Here and not in the event header, because the event can end while the user is in the requests.
     @State private var requestRoom: RequestRoom?
-    /// The place in the draft where the user types. See `ComposerField`.
-    @State private var caret: Int?
     @State private var barHeight: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
     /// The list needs the height of the header when it opens, to find its place.
     @State private var isMeasured = false
 
     var body: some View {
-        content
+        ChatPane(chat: chat, topInset: topInset, isReady: isMeasured, open: open)
+            .overlay(alignment: .top) { eventHeader }
             .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.top) {
                 barHeight = $0
                 if event == nil { isMeasured = true }
@@ -38,9 +35,7 @@ struct ChatView: View {
                 avatarItem
             }
             .toolbar(.hidden, for: .tabBar)
-            .fullScreenCover(item: $photo) { PhotoViewer(url: $0.url) }
             .fullScreenCover(item: $requestRoom) { RequestsView(room: $0) }
-            .task(id: chats.loadCount) { await load() }
             .task(id: RequestSource(event: event, loadCount: chats.loadCount)) {
                 if let event { await requests.follow(event) }
             }
@@ -52,24 +47,6 @@ struct ChatView: View {
         ""
         #else
         chat.name
-        #endif
-    }
-
-    @ViewBuilder private var content: some View {
-        #if os(Android)
-        // The keyboard must make the list smaller, or it covers the newest messages.
-        VStack(spacing: 0) {
-            messages
-                .overlay(alignment: .bottom) { completions.padding(.top, topInset) }
-            composer
-        }
-        .overlay(alignment: .top) { eventHeader }
-        #else
-        // For the reason of the stack, see "the keyboard closes when a list gets its first row" in `learnings.md`.
-        ZStack { messages }
-            .overlay(alignment: .bottom) { completions.padding(.top, topInset) }
-            .chatBar { composer }
-            .overlay(alignment: .top) { eventHeader }
         #endif
     }
 
@@ -97,46 +74,6 @@ struct ChatView: View {
         .ignoresSafeArea(edges: .top)
     }
 
-    private var composer: some View {
-        MessageComposer(chat: chat, caret: $caret, open: open) { photo = PhotoItem(url: $0) }
-    }
-
-    /// At most one of them has something to show.
-    private var completions: some View {
-        ZStack(alignment: .bottom) {
-            MentionList(chat: chat, caret: $caret)
-            CommandList(chat: chat, caret: $caret)
-        }
-    }
-
-    @ViewBuilder private var messages: some View {
-        if !isMeasured {
-            Color.clear
-        } else if chat.hasHistory, !chat.messages.isEmpty {
-            MessageList(
-                chat: chat, topInset: topInset, openPhoto: { photo = PhotoItem(url: $0) },
-                openProfile: { open(.profile(pid: $0)) }, openPost: { open(.post($0, in: chat)) })
-        } else {
-            VStack(spacing: 12) {
-                if let problem, !chat.hasHistory {
-                    Text(problem)
-                        .multilineTextAlignment(.center)
-                    Button("Try again") {
-                        Task { await load() }
-                    }
-                    .foregroundStyle(Theme.accent)
-                } else if chat.hasHistory {
-                    Text("No messages yet")
-                } else {
-                    ProgressView()
-                }
-            }
-            .foregroundStyle(Theme.muted)
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
     @ToolbarContentBuilder private var avatarItem: some ToolbarContent {
         #if os(iOS)
         if #available(iOS 26, *) {
@@ -162,15 +99,6 @@ struct ChatView: View {
             label()
         }
         .buttonStyle(.plain)
-    }
-
-    private func load() async {
-        problem = nil
-        do {
-            try await chats.open(chat)
-        } catch {
-            problem = error.localizedDescription
-        }
     }
 }
 
@@ -287,19 +215,4 @@ private extension View {
         }
         #endif
     }
-
-    #if !os(Android)
-    /// Puts a bar under the messages, which scroll behind it.
-    @ViewBuilder func chatBar(@ViewBuilder _ bar: () -> some View) -> some View {
-        if #available(iOS 26, macOS 26, *) {
-            // The avatar in the composer is not glass, so iOS would blur the end of the messages and the completions.
-            scrollEdgeEffectHidden(true, for: .bottom)
-                .safeAreaBar(edge: .bottom, spacing: 0, content: bar)
-        } else {
-            safeAreaInset(edge: .bottom, spacing: 0) {
-                bar().background(Theme.background)
-            }
-        }
-    }
-    #endif
 }

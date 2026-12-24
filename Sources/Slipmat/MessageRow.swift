@@ -74,7 +74,7 @@ struct MessageRow: View {
                 // The end of the touch must not tap a button in the bubble.
                 .disabled(isHidden)
                 .onHold(place, isHeld: isHeld) {
-                    let actions = actions
+                    let actions = chats.actions(for: message, in: chat)
                     // A post on its way has nothing to show.
                     guard message.delivery == nil || !actions.isEmpty else { return }
                     focus.show(.init(bubble: bubble, place: place, maxWidth: maxWidth, actions: actions))
@@ -112,28 +112,6 @@ struct MessageRow: View {
         }
     }
 
-    private var actions: [MessageAction] {
-        var actions: [MessageAction] = []
-        // A post has its own copy button, because its text is only a summary.
-        if message.post == nil, !message.text.isEmpty {
-            actions.append(MessageAction(title: "Copy", symbol: "doc.on.doc") { Clipboard.copy(message.text) })
-        }
-        if let url = message.cards.first?.url, message.text != url.absoluteString {
-            actions.append(MessageAction(title: "Copy link", symbol: "link") { Clipboard.copy(url.absoluteString) })
-        }
-        if message.delivery == .sending, message.photo != nil {
-            actions.append(MessageAction(title: "Cancel sending", symbol: "xmark", isDestructive: true) {
-                chats.cancel(message, in: chat)
-            })
-        }
-        if case .failed = message.delivery {
-            actions.append(MessageAction(title: "Try again", symbol: "arrow.clockwise") {
-                chats.deliver(message, in: chat)
-            })
-            actions.append(MessageAction(title: "Delete", symbol: "trash", isDestructive: true) { chat.remove(message) })
-        }
-        return actions
-    }
 }
 
 extension MessageRow.Item {

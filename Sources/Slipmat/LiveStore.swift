@@ -12,11 +12,17 @@ import SwiftUI
     }
 
     enum Refusal {
-        case ticket, unavailable
+        case ticket, unavailable, removed
     }
 
     private(set) var event: Event?
     var isPageOpen = false
+    /// The chat of the event. It is also in the chat list if it is the channel of the artist.
+    private(set) var chat: Chat?
+    /// Why there is no chat.
+    private(set) var chatProblem: String?
+    @ObservationIgnored var join: ((_ slug: String) async throws -> Chat)?
+    @ObservationIgnored private var chatSlug = ""
     /// The chat that goes on after the event is archived.
     private(set) var nextChatSlug: String?
     /// Why the user is not in the event. `nil` when they are.
@@ -59,6 +65,7 @@ import SwiftUI
             player.play()
         } else {
             self.event = event
+            chat = nil
             followedID = nil
             obstacle = .joining
             enter(event.absoluteUrl)
@@ -74,6 +81,7 @@ import SwiftUI
         entry?.cancel()
         followedID = nil
         event = nil
+        chat = nil
         isPageOpen = false
         player.close()
     }
@@ -99,7 +107,9 @@ import SwiftUI
                 if page.needsTicket {
                     refuse(.ticket)
                 } else {
+                    chatSlug = page.payload.event.chatChannelSlug
                     try await loadStatus(of: page.payload.event.id)
+                    await joinChat()
                 }
             } catch let error as APIError where error.status == 404 {
                 refuse(.unavailable)
@@ -109,9 +119,26 @@ import SwiftUI
         }
     }
 
+    func joinChat() async {
+        chatProblem = nil
+        do {
+            let chat = try await join?(chatSlug)
+            if !Task.isCancelled { self.chat = chat }
+        } catch {
+            guard !Task.isCancelled else { return }
+            if (error as? APIError)?.status == 403, event?.isOver == false {
+                refuse(.unavailable)
+            } else {
+                chat = nil
+                chatProblem = error.localizedDescription
+            }
+        }
+    }
+
     private func refuse(_ refusal: Refusal) {
         obstacle = .refused(refusal)
         followedID = nil
+        chat = nil
         player.close()
     }
 
@@ -144,7 +171,20 @@ extension LiveStore {
         if case .failed = obstacle {
             retry()
         } else if let followedID {
-            Task { try? await loadStatus(of: followedID) }
+            Task {
+                try? await loadStatus(of: followedID)
+                if chat == nil { await joinChat() }
+            }
+        }
+    }
+
+    /// The user is no longer in the chat.
+    func chatRemoved() {
+        guard let id = followedID else { return }
+        Task {
+            // Slipmat also removes the chat of an event that is over, and the app can have missed the end.
+            try? await loadStatus(of: id)
+            if id == followedID, event?.isOver == false { refuse(.removed) }
         }
     }
 
@@ -166,6 +206,13 @@ extension LiveStore {
     }
 }
 
+/// Who is in a live event. The socket leaves out the profiles that it has already sent.
+struct LiveAudience: Decodable {
+    let channelSlug: String
+    let profiles: [String: Profile]?
+    let elvisbot: Bool?
+}
+
 /// The page of an event, for the user who asks.
 struct EventPage: Decodable {
     struct Payload: Decodable {
@@ -175,6 +222,7 @@ struct EventPage: Decodable {
             }
 
             let id: String
+            let chatChannelSlug: String
             let tickets: Tickets?
         }
 

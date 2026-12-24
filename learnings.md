@@ -395,3 +395,9 @@ In Kotlin code, write `WindowInsetsCompat.Type` with its full package name. Othe
 
 `.frame(maxHeight: isWide ? .infinity : nil)` keeps the large height when the value goes back to
 `nil`. Give `.frame(height:)` a number in both cases.
+
+## Android: the safe area does not show the keyboard on a full-screen cover
+
+The keyboard makes the page smaller instead, so a portrait page can look like a landscape page. The
+bottom inset keeps its size and becomes empty space above the keyboard. Read the keyboard and the
+orientation from Compose: see `WindowState`.

@@ -49,6 +49,10 @@ import SwiftUI
             guard let socket = self?.socket else { return }
             Task { try? await socket.send(.string(frame)) }
         }
+        live.join = { [weak self] slug in
+            guard let self else { throw CancellationError() }
+            return try await joinEvent(slug)
+        }
     }
 
     /// Pinned chats first in the order of the user, then the others with the newest message first.
@@ -65,7 +69,13 @@ import SwiftUI
     var badgeCount: Int { chats.reduce(0) { $0 + ($1.isMuted ? 0 : $1.unreadCount) } }
     /// The time up to which each chat is read, by slug.
     var readTimes: [String: Date] {
-        Dictionary(uniqueKeysWithValues: chats.compactMap { chat in chat.readState.map { (chat.slug, $0.readAt) } })
+        Dictionary(uniqueKeysWithValues: allChats.compactMap { chat in chat.readState.map { (chat.slug, $0.readAt) } })
+    }
+
+    /// The chats of the list, and the chat of the live event, which the list can lack.
+    private var allChats: [Chat] {
+        guard let chat = live.chat, self.chat(chat.slug) == nil else { return chats }
+        return chats + [chat]
     }
 
     func chat(_ slug: String) -> Chat? {
@@ -382,11 +392,18 @@ import SwiftUI
             let readStates: [String: ReadState]?
             let currentChannel: Room?
             let profilesByPid: [String: Profile]?
+            let currentLiveAudience: LiveAudience?
         }
         let reply: Reply = try await API.decode(api.post("chat/bootstrap/", Body(currentChannelSlug: chat.slug)))
         chat.apply(reply.readStates?[chat.slug])
         chat.room = reply.currentChannel
         profiles.merge(reply.profilesByPid ?? [:]) { $1 }
+        if let audience = reply.currentLiveAudience { show(audience) }
+    }
+
+    private func show(_ audience: LiveAudience) {
+        profiles.merge(audience.profiles ?? [:]) { $1 }
+        allChats.first { $0.slug == audience.channelSlug }?.hasElvisBot = audience.elvisbot == true
     }
 
     private func listen(to socket: URLSessionWebSocketTask, onConnect: () -> Void) async throws {
@@ -427,6 +444,8 @@ import SwiftUI
             let pinnedChannelSlugs: [String]?
             let ignoredPids: [String]?
         }
+        // Slipmat may not know yet that the user joins a chat during the request.
+        let liveChat = live.chat
         async let currentAccount = try? api.account()
         let reply: Reply = try await API.decode(api.post("chat/bootstrap/", [String: String]()))
         if let currentAccount = await currentAccount {
@@ -434,13 +453,16 @@ import SwiftUI
             store.update(currentAccount)
         }
         ignoredPIDs = Set(reply.ignoredPids ?? [])
-        let loaded = (reply.channels ?? []).filter { $0.isHidden != true && $0.flavor != "event" }.map { summary in
+        let known = allChats
+        let current = (reply.channels ?? []).filter { $0.isListed || $0.slug == liveChat?.slug }.map { summary in
             // An open chat view holds its chat, so keep the object.
-            let chat = chat(summary.slug) ?? Chat(summary, store: store)
+            let chat = known.first { $0.slug == summary.slug } ?? Chat(summary, store: store)
             chat.update(summary, readState: reply.readStates?[summary.slug])
             chat.removeMessages(from: ignoredPIDs)
-            return chat
+            return (chat, isListed: summary.isListed)
         }
+        if let liveChat, !current.contains(where: { $0.0 === liveChat }) { live.chatRemoved() }
+        let loaded = current.filter { $0.isListed }.map { $0.0 }
         for chat in chats where !loaded.contains(where: { $0.slug == chat.slug }) { store.removeChat(chat.slug) }
         chats = loaded
         pinnedSlugs = reply.pinnedChannelSlugs ?? []
@@ -456,10 +478,18 @@ import SwiftUI
               case let value = try MessagePack.unpack(bytes).value,
               let event = value["event"]?.stringValue
         else { return }
-        let chat = value["channelSlug"]?.stringValue.flatMap(chat)
+        let chat = value["channelSlug"]?.stringValue.flatMap { slug in allChats.first { $0.slug == slug } }
         switch event {
         case "chat.message":
             if let chat { try await receive(API.decode(value.json), in: chat) }
+        case "chat.message_update":
+            // It has only a part of the message.
+            if let chat, let id = value["id"]?.stringValue, chat.allMessages.contains(where: { $0.id == id }),
+               let messages = try? await history(of: chat, from: id) {
+                chat.merge(messages)
+            }
+        case "live.audience":
+            try show(API.decode(value.json))
         case "chat.reaction":
             if let chat, let id = value["messageId"]?.stringValue, let pid = value["pid"]?.stringValue {
                 chat.setReaction(value["reaction"]?.stringValue, of: pid, to: id)
@@ -538,9 +568,9 @@ import SwiftUI
 
     private func receive(_ message: ChatMessage, in chat: Chat) async throws {
         guard !ignoredPIDs.contains(message.pid) else { return }
-        let known = chat.messages.first { $0.id == message.id }
+        let known = chat.allMessages.first { $0.id == message.id }
         // The chat list counts older messages when it loads.
-        let isNew = chat.messages.last.map { $0 < message } ?? true
+        let isNew = chat.allMessages.last.map { $0 < message } ?? true
         chat.merge([message])
         if message.isHidden {
             // The hidden message can be the last one in the list, or an unread one.
@@ -637,9 +667,31 @@ extension ChatSession {
         }
         let reply: Reply = try await API.decode(api.post("chat/channels/\(slug)/join/", [String: String]()))
         guard reply.channel.flavor != "event" else {
-            throw Failure(errorDescription: "This app does not show the chats of events yet.")
+            throw Failure(errorDescription: "Open the event in the Events tab to join its chat.")
         }
         return try await add(reply.channel)
+    }
+
+    /// Joins the chat of a live event, also for a member, because Slipmat then tells the others who came. The request in
+    /// `join` does not take the long names of these channels.
+    private func joinEvent(_ slug: String) async throws -> Chat {
+        struct Body: Encodable {
+            let currentChannelSlug: String
+            let autoJoin = true
+            let messageLimit = 1
+        }
+        struct Reply: Decodable {
+            let channels: [ChatSummary]?
+        }
+        let reply: Reply = try await API.decode(api.post("chat/bootstrap/", Body(currentChannelSlug: slug)))
+        if let chat = chat(slug) { return chat }
+        guard let summary = reply.channels?.first(where: { $0.slug == slug }) else {
+            throw Failure(errorDescription: "Could not open the chat of the event.")
+        }
+        if summary.isListed { return try await add(summary) }
+        let chat = Chat(summary, store: nil)
+        chat.update(summary, readState: nil)
+        return chat
     }
 
     private func add(_ summary: ChatSummary) async throws -> Chat {
@@ -680,7 +732,7 @@ extension ChatSession {
 
     private func hideMessages(of pid: String) async {
         ignoredPIDs.insert(pid)
-        for chat in chats { chat.removeMessages(from: ignoredPIDs) }
+        for chat in allChats { chat.removeMessages(from: ignoredPIDs) }
         // The unread counts and the last messages of the chats change too. Without a connection, they load later.
         try? await load()
     }
@@ -695,7 +747,7 @@ extension ChatSession {
         _ = try await api.post("account/ignores/remove/", ["arg": pid])
         ignoredPIDs.remove(pid)
         // The messages of the person can be anywhere in the history.
-        for chat in chats { chat.markIncomplete() }
+        for chat in allChats { chat.markIncomplete() }
         try? await load()
     }
 }

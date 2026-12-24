@@ -14,6 +14,39 @@ struct ChatMessage: Identifiable, Equatable {
         var source: URL? { file.map(PhotoFiles.url) ?? URL(web: url) }
     }
 
+    /// What only event notices and the messages of ElvisBot have.
+    struct Details: Codable, Equatable {
+        struct Context: Codable, Equatable {
+            struct Poll: Codable, Equatable {
+                struct Option: Codable, Equatable {
+                    let label: String
+                    let votes: Int?
+                }
+
+                let options: [Option]?
+            }
+
+            let nick: String?
+            let count: Int?
+            let amountCents: Int?
+            let currency: String?
+            let message: String?
+            let poll: Poll?
+        }
+
+        struct Source: Codable, Equatable {
+            let title: String
+            let url: String?
+            let iconUrl: String?
+        }
+
+        var context: Context?
+        /// ElvisBot still writes the answer, which then comes under the same ID.
+        var pending: Bool?
+        var sources: [Source]?
+        var abuseNotice: Bool?
+    }
+
     /// How far a message of this device has come. A message from the server has none.
     enum Delivery: Equatable {
         case sending
@@ -39,6 +72,7 @@ struct ChatMessage: Identifiable, Equatable {
     /// Whether a member posted the message as the artist. It then has the PID of the member and the name of the artist.
     /// `nil` if the server did not send it. Then only the type can tell it.
     var asArtist: Bool?
+    var details: Details?
 
     var isSystem: Bool { type == "SYSTEM" }
     /// A "/me" message, such as "Uninen waves".
@@ -126,5 +160,8 @@ extension ChatMessage: Decodable {
         photo = meta?.imagePreviews?.first
         post = meta?.markdownPost
         cards = try values.decodeIfPresent(LinkPreviews.self, forKey: .meta)?.cards ?? []
+        // Details of an unknown shape must not lose the message, which always has a text.
+        let details = try? values.decodeIfPresent(Details.self, forKey: .meta)
+        self.details = details == Details() ? nil : details
     }
 }

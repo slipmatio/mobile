@@ -17,7 +17,7 @@ struct MessageBubble: View {
     var body: some View {
         let runs = runs
         VStack(alignment: row.isOwn ? .trailing : .leading, spacing: 4) {
-            if let emoji = largeEmoji(runs) {
+            if let emoji = message.largeEmoji(runs) {
                 largeEmojiBody(emoji)
             } else {
                 let photo = message.photoLayout(width: mediaWidth)
@@ -26,7 +26,9 @@ struct MessageBubble: View {
                     if hasName { name.padding(.horizontal, 12).padding(.top, 7) }
                     if let photo {
                         if showsImages {
-                            photoBody(photo, isAlone: isPhotoAlone)
+                            MessagePhoto(
+                                message: message, chat: chat, photo: photo, showsTime: isPhotoAlone, open: openPhoto)
+                                .padding(.top, hasName ? 6 : 0)
                         } else {
                             AttachmentCard(
                                 symbol: "photo.on.rectangle", title: "Photo", detail: "Tap to view", isOwn: row.isOwn,
@@ -38,7 +40,10 @@ struct MessageBubble: View {
                     }
                     if !runs.isEmpty || message.isAction { textBody(runs) }
                     if hasCards {
-                        cards
+                        MessageCards(
+                            message: message, links: linkCards, isOwn: row.isOwn, width: mediaWidth,
+                            stamp: hasReactions ? nil : stamp, isBelowText: hasName || !runs.isEmpty,
+                            hasSmallCovers: linkCards.count > 1, openProfile: openProfile, openPost: openPost)
                             .padding(.top, hasName && photo == nil && runs.isEmpty && startsWithPicture ? 7 : 0)
                     }
                     if hasReactions {
@@ -60,7 +65,11 @@ struct MessageBubble: View {
                     }
                 }
             }
-            if case .failed(let reason) = message.delivery { failure(reason) }
+            if case .failed(let reason) = message.delivery {
+                SendFailure(reason: reason, message: message, chat: chat)
+                    .multilineTextAlignment(.trailing)
+                    .padding(.horizontal, 4)
+            }
         }
     }
 
@@ -125,50 +134,6 @@ struct MessageBubble: View {
             .padding(.bottom, hasCards ? startsWithPicture ? 9 : 1 : hasReactions ? 5 : 7)
     }
 
-    /// The cards fill the bubble from edge to edge. The last one shows the time, unless the reactions do.
-    @ViewBuilder private var cards: some View {
-        let stamp = hasReactions ? nil : stamp
-        let isBelowText = hasName || !runs.isEmpty
-        if let post = message.post {
-            if post.isSnippet {
-                SnippetCard(
-                    message: message, post: post, isOwn: row.isOwn, width: mediaWidth, stamp: stamp, open: openPost)
-            } else {
-                AttachmentCard(
-                    symbol: "doc.text.fill", title: post.name,
-                    detail: ["Document", post.length].compactMap { $0 }.joined(separator: " · "), isOwn: row.isOwn,
-                    width: mediaWidth, stamp: stamp, isBelowText: isBelowText, open: openPost)
-            }
-        }
-        let linkCards = linkCards
-        ForEach(linkCards.indices, id: \.self) { index in
-            let card = linkCards[index]
-            let isLast = index == linkCards.count - 1
-            if card.style == .music {
-                MusicCard(
-                    card: card, width: mediaWidth, isCompact: linkCards.count > 1,
-                    stamp: isLast ? stamp?.colored(.white.opacity(0.62)) : nil)
-            } else {
-                LinkCardView(
-                    card: card, isOwn: row.isOwn, width: mediaWidth, stamp: isLast ? stamp : nil,
-                    isBelowText: index == 0 && isBelowText
-                ) {
-                    openPerson(card)
-                }
-            }
-            if !isLast { Color.black.opacity(0.25).frame(height: 1) }
-        }
-    }
-
-    /// The card of a person has no PID. The link can also lead to one of their photos, which only the website shows.
-    private func openPerson(_ card: LinkCard) -> Bool {
-        guard card.url?.pathComponents.count == 3,
-              let person = chats.profiles.values.first(where: { $0.nick == card.title })
-        else { return false }
-        openProfile(person.pid)
-        return true
-    }
-
     private func attributed(_ runs: [TextRun], reservesStamp: Bool) -> AttributedString {
         let font = Font.system(size: 17)
         var result = AttributedString()
@@ -193,6 +158,7 @@ struct MessageBubble: View {
         if reservesStamp {
             // The time stands beside the last line if there is room, or else below it.
             let icon = message.delivery == nil ? "" : "\u{00A0}\u{00A0}\u{00A0}\u{00A0}\u{00A0}"
+            let time = Stamp.time(of: message)
             var space = AttributedString(" \u{00A0}\u{00A0}\(time)\(icon)".replacing(" ", with: "\u{00A0}"))
             space.font = .system(size: 12)
             space.foregroundColor = .clear
@@ -201,81 +167,14 @@ struct MessageBubble: View {
         return result
     }
 
-    private var time: String { Stamp.time(of: message) }
-
     private var stamp: Stamp {
         Stamp(message: message, color: row.isOwn && !isLargeEmoji ? Theme.ownMuted : Theme.muted)
     }
 
-    // MARK: Photo
-
-    private func photoBody(_ photo: (url: URL, size: CGSize), isAlone: Bool) -> some View {
-        Button {
-            openPhoto(photo.url)
-        } label: {
-            ZStack {
-                // The thumbnail is a small file, so it fills the place of the photo at once.
-                if message.photo?.file == nil, let url = URL(web: message.photo?.thumbnailUrl) {
-                    RemotePhoto(url: url, maxPixels: 300)
-                }
-                RemotePhoto(url: photo.url, maxPixels: 1000)
-            }
-            .frame(width: photo.size.width, height: photo.size.height)
-            .background(Theme.photoPlaceholder)
-            .clipped()
-            #if !os(Android)
-            // For the reason, see "a button does nothing" in `learnings.md`.
-            .contentShape(Rectangle())
-            #endif
-            .overlay(alignment: .bottomTrailing) {
-                if isAlone { stampPill.padding(7) }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Photo")
-        .overlay {
-            ZStack {
-                switch message.delivery {
-                case .sending:
-                    UploadRing(chat: chat, id: message.id) { chats.cancel(message, in: chat) }
-                        .transition(.scale(scale: 0.7).combined(with: .opacity))
-                case .failed:
-                    PhotoButton(symbol: "arrow.clockwise", label: "Try again") { chats.deliver(message, in: chat) }
-                        .transition(.scale(scale: 0.7).combined(with: .opacity))
-                case nil:
-                    EmptyView()
-                }
-            }
-            .animation(.snappy(duration: 0.25), value: message.delivery)
-        }
-        .padding(.top, hasName ? 6 : 0)
-    }
-
-    private var stampPill: some View {
-        Text(time)
-            .font(.system(size: 12))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Color.black.opacity(0.45))
-            .clipShape(Capsule())
-    }
-
     // MARK: Emoji
 
-    /// The text of a message of one to three emoji, which has no bubble.
-    private func largeEmoji(_ runs: [TextRun]) -> String? {
-        guard message.photo == nil, !message.isAction, runs.count == 1 else { return nil }
-        let text = runs[0].text.filter { !$0.isWhitespace }
-        let isEmoji = text.allSatisfy { character in
-            let scalars = character.unicodeScalars
-            return scalars.first?.properties.isEmojiPresentation == true || scalars.contains { $0.value == 0xFE0F }
-        }
-        return 1...3 ~= text.count && isEmoji ? text : nil
-    }
-
     /// The time of a large emoji is on the background of the screen, not on a bubble.
-    private var isLargeEmoji: Bool { largeEmoji(runs) != nil }
+    private var isLargeEmoji: Bool { message.largeEmoji(runs) != nil }
 
     private func largeEmojiBody(_ emoji: String) -> some View {
         VStack(alignment: row.isOwn ? .trailing : .leading, spacing: 2) {
@@ -288,7 +187,7 @@ struct MessageBubble: View {
         }
     }
 
-    // MARK: Reactions and failure
+    // MARK: Reactions
 
     /// Reactions take the line of the time, so they show it too.
     /// - Parameter width: The largest width of the bubble.
@@ -339,33 +238,6 @@ struct MessageBubble: View {
     private func reactionColor(isMine: Bool) -> Color {
         if row.isOwn { return .white.opacity(isMine ? 1 : 0.2) }
         return isMine ? Theme.accent : .white.opacity(0.1)
-    }
-
-    private func failure(_ reason: String) -> some View {
-        Button {
-            chats.deliver(message, in: chat)
-        } label: {
-            Text("Not sent. \(reason)")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(hex: 0xFF8392))
-                .multilineTextAlignment(.trailing)
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 4)
-    }
-}
-
-private extension ChatMessage {
-    /// The photo, with the size to show it in. A photo of unknown size gets a common one, so that the list does not
-    /// jump when it loads.
-    func photoLayout(width maxWidth: CGFloat) -> (url: URL, size: CGSize)? {
-        guard let photo, let url = photo.source else { return nil }
-        guard let width = photo.width, let height = photo.height, width > 0, height > 0 else {
-            return (url, CGSize(width: maxWidth, height: maxWidth * 0.75))
-        }
-        let scale = min(maxWidth / Double(width), 380 / Double(height))
-        // A very narrow or wide photo is cropped, or it would be a thin line.
-        return (url, CGSize(width: max(Double(width) * scale, 160), height: max(Double(height) * scale, 100)))
     }
 }
 

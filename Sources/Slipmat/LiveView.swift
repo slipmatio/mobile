@@ -3,14 +3,23 @@ import SwiftUI
 /// The page of the event that the user has joined. It only shows the player, so the sound goes on when it closes.
 struct LiveView: View {
     let live: LiveStore
+    /// Opens a chat in the Chat tab.
+    let openChat: (Chat) -> Void
     private let player = LivePlayer.shared
     @Environment(\.openURL) private var openURL
     /// The title over a video on the full screen.
     @State private var showsTitle = true
+    @AppStorage("showsChatInLandscape") private var showsWideChat = false
+    /// A profile or another screen that the user opened from the chat.
+    @State private var screen: ChatScreen?
+    #if os(Android)
+    @State private var isLandscape = false
+    @State private var isKeyboardOpen = false
+    #endif
 
     var body: some View {
         GeometryReader { geometry in
-            let isWide = geometry.size.width > geometry.size.height
+            let isWide = isWide(geometry)
             ZStack {
                 switch live.stage {
                 case .refused, .failed: refusalPage
@@ -19,9 +28,16 @@ struct LiveView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { backdrop }
-            .environment(\.windowWidth, geometry.size.width)
             #if os(Android)
             .background { ComposeView { SystemBars(isHidden: isWide) } }
+            .background {
+                ComposeView {
+                    WindowState { isLandscape, isKeyboardOpen in
+                        self.isLandscape = isLandscape
+                        self.isKeyboardOpen = isKeyboardOpen
+                    }
+                }
+            }
             #else
             .statusBarHidden(isWide)
             .persistentSystemOverlays(isWide ? .hidden : .automatic)
@@ -33,47 +49,130 @@ struct LiveView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .sheet(item: $screen) { LiveScreens(first: $0, openChat: show) }
+    }
+
+    // The keyboard makes the page smaller, and it must not look like a landscape page then.
+    private func isWide(_ geometry: GeometryProxy) -> Bool {
+        #if os(Android)
+        isLandscape
+        #else
+        geometry.size.width > geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom
+        #endif
+    }
+
+    private func hidesStage(_ geometry: GeometryProxy) -> Bool {
+        #if os(Android)
+        isKeyboardOpen
+        #else
+        // Without a keyboard, the inset is only as high as the home indicator.
+        geometry.safeAreaInsets.bottom > 120
+        #endif
     }
 
     // The stacks around the video are always there. Skip makes the video again if a view before it comes or goes.
     private func page(_ geometry: GeometryProxy, isWide: Bool) -> some View {
         let insets = geometry.safeAreaInsets
-        // In both cases a number: Android keeps the space of a `maxHeight` after it is gone.
-        let height = isWide ? geometry.size.height + insets.top + insets.bottom : geometry.size.width * 9 / 16
-        return VStack(spacing: 0) {
+        let hidesStage = !isWide && hidesStage(geometry)
+        // Always a number: Android keeps the space of a `maxHeight` after it is gone.
+        let height = isWide
+            ? geometry.size.height + insets.top + insets.bottom : hidesStage ? 0 : geometry.size.width * 9 / 16
+        let chatWidth = min(360, geometry.size.width * 0.42)
+        #if os(Android)
+        // With the keyboard, the bottom inset is free space.
+        let chatHeight = geometry.size.height + (isKeyboardOpen ? insets.bottom : 0)
+        #else
+        let chatHeight = geometry.size.height
+        #endif
+        return HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
-                if !isWide { titleBar }
-            }
-            LiveStage(live: live, player: player)
-                .frame(height: height)
-                .frame(maxWidth: .infinity)
-                .onTapGesture {
-                    if isWide { withAnimation { showsTitle.toggle() } }
+                VStack(spacing: 0) {
+                    if !isWide { titleBar(isWide: false) }
                 }
-                .overlay(alignment: .top) {
-                    if isWide, showsTitle || live.stage != .video {
-                        titleBar
-                            .padding(.top, insets.top)
-                            .padding(.leading, insets.leading)
-                            .padding(.trailing, insets.trailing)
-                            .padding(.bottom, 24)
-                            .background {
-                                LinearGradient(
-                                    colors: [.black.opacity(0.75), .clear], startPoint: .top, endPoint: .bottom)
-                            }
+                stage(insets, isWide: isWide)
+                    .frame(height: height)
+                    .opacity(hidesStage ? 0 : 1)
+                VStack(spacing: 0) {
+                    if !isWide {
+                        VStack(spacing: 0) {
+                            if !hidesStage, let artist = live.event?.artist { strip(artist) }
+                        }
+                        chat
+                            .environment(\.windowWidth, geometry.size.width)
                     }
                 }
+            }
             VStack(spacing: 0) {
-                if !isWide {
-                    if let artist = live.event?.artist { strip(artist) }
-                    Spacer(minLength: 0)
+                if isWide, showsWideChat {
+                    chat
+                        .environment(\.windowWidth, chatWidth)
+                        .frame(width: chatWidth, height: chatHeight)
+                        // The colors of the rows would run into the safe area.
+                        .clipped()
+                        .padding(.top, insets.top)
+                        .padding(.trailing, insets.trailing)
+                        .background(Color.black.opacity(0.35))
                 }
             }
         }
         .ignoresSafeArea(edges: isWide ? .all : [])
     }
 
-    private var titleBar: some View {
+    private func stage(_ insets: EdgeInsets, isWide: Bool) -> some View {
+        LiveStage(live: live, player: player)
+            .frame(maxWidth: .infinity)
+            .onTapGesture {
+                if isWide { withAnimation { showsTitle.toggle() } }
+            }
+            .overlay(alignment: .top) {
+                if isWide, showsTitle || live.stage != .video {
+                    titleBar(isWide: true)
+                        .padding(.top, insets.top)
+                        .padding(.leading, insets.leading)
+                        .padding(.trailing, showsWideChat ? 0 : insets.trailing)
+                        .padding(.bottom, 24)
+                        .background {
+                            LinearGradient(
+                                colors: [.black.opacity(0.75), .clear], startPoint: .top, endPoint: .bottom)
+                        }
+                }
+            }
+    }
+
+    @ViewBuilder private var chat: some View {
+        if let chat = live.chat {
+            ChatPane(chat: chat, isLive: true, open: show)
+                .id(chat.slug)
+        } else {
+            VStack(spacing: 12) {
+                if let problem = live.chatProblem {
+                    Text(problem)
+                        .multilineTextAlignment(.center)
+                    Button("Try again") {
+                        Task { await live.joinChat() }
+                    }
+                    .foregroundStyle(Theme.accent)
+                } else {
+                    ProgressView()
+                }
+            }
+            .foregroundStyle(Theme.muted)
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func show(_ screen: ChatScreen) {
+        Keyboard.close()
+        if case .chat(let chat) = screen {
+            self.screen = nil
+            openChat(chat)
+        } else {
+            self.screen = screen
+        }
+    }
+
+    private func titleBar(isWide: Bool) -> some View {
         HStack(spacing: 12) {
             Button {
                 live.isPageOpen = false
@@ -91,6 +190,18 @@ struct LiveView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             airStatus
+            if isWide {
+                Button {
+                    withAnimation(.snappy(duration: 0.3)) { showsWideChat.toggle() }
+                } label: {
+                    Symbol("bubble.left.fill", size: 17)
+                        .foregroundStyle(showsWideChat ? Theme.link : .white)
+                        .frame(width: 42, height: 42)
+                        .glassCircle()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(showsWideChat ? "Hide chat" : "Show chat"))
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -163,7 +274,7 @@ struct LiveView: View {
 
     private var refusalPage: some View {
         VStack(spacing: 0) {
-            titleBar
+            titleBar(isWide: false)
             VStack(spacing: 0) {
                 switch live.stage {
                 case .refused(.ticket):
@@ -176,6 +287,13 @@ struct LiveView: View {
                 case .failed(let problem):
                     Notice("Could not join the event", problem, symbol: "exclamationmark.circle.fill") {
                         button("Try again") { live.retry() }
+                    }
+                case .refused(.removed):
+                    Notice(
+                        "You are no longer in this event", "You have left its chat, or an admin removed you.",
+                        symbol: "lock.fill"
+                    ) {
+                        button("Close") { live.isPageOpen = false }
                     }
                 default:
                     Notice(
@@ -201,6 +319,47 @@ struct LiveView: View {
         }
         .buttonStyle(.plain)
         .padding(.top, 12)
+    }
+}
+
+/// The screens that the user opens from the chat of an event. The first one is not a chat.
+struct LiveScreens: View {
+    @Environment(\.dismiss) private var dismiss
+    let first: ChatScreen
+    let openChat: (ChatScreen) -> Void
+    @State private var path: [ChatScreen] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ChatScreenView(screen: first, path: [], open: open)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Symbol("xmark", size: 15)
+                        }
+                        .accessibilityLabel("Close")
+                    }
+                }
+                .navigationDestination(for: ChatScreen.self) { screen in
+                    ChatScreenView(screen: screen, path: [first] + path, open: open)
+                }
+        }
+        #if os(Android)
+        .tint(.white)
+        #endif
+        .preferredColorScheme(.dark)
+    }
+
+    private func open(_ screen: ChatScreen) {
+        if case .chat = screen {
+            openChat(screen)
+        } else if screen == first {
+            path = []
+        } else {
+            path.open(screen)
+        }
     }
 }
 

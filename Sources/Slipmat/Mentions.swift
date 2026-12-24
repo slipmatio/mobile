@@ -38,7 +38,7 @@ extension ChatSession {
         let query = query.lowercased()
         let wrote = Dictionary(chat.messages.enumerated().map { ($1.pid, $0) }) { $1 }
         var matches: [(person: Profile, order: (Int, Int, String))] = []
-        for pid in chat.room?.members ?? [] where pid != account.pid {
+        for pid in chat.mentionablePIDs where pid != account.pid {
             guard let person = profiles[pid], let rank = person.mentionRank(query) else { continue }
             matches.append((person, (rank, -(wrote[pid] ?? -1), person.nick.lowercased())))
         }
@@ -48,7 +48,7 @@ extension ChatSession {
     /// The mentions in the draft that Slipmat will link, as UTF-16 offsets.
     func mentionRanges(in chat: Chat) -> [Range<Int>] {
         guard !chat.isDirect, chat.draft.contains("@") else { return [] }
-        let nicks = Set((chat.room?.members ?? []).compactMap { profiles[$0]?.nick })
+        let nicks = Set(chat.mentionablePIDs.compactMap { profiles[$0]?.nick })
         let text = chat.draft
         return text.matches(of: /@(\w+)/).compactMap { match in
             let start = match.range.lowerBound

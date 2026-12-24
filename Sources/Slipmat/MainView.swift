@@ -47,6 +47,13 @@ struct MainView: View {
             if let item = focus.item { FocusedMessage(focus: focus, item: item) }
         }
         .closesKeyboard(trigger: focus.showCount)
+        // Before the environment, which the page needs too.
+        .fullScreenCover(isPresented: isLivePageOpen, onDismiss: chats.live.pageClosed) {
+            LiveView(live: chats.live, openChat: show)
+                #if os(iOS)
+                .zoomsFromMiniPlayer(namespace: namespace)
+                #endif
+        }
         .environment(focus)
         .environment(chats)
         .environment(chats.events)
@@ -61,12 +68,6 @@ struct MainView: View {
             Button("OK") {}
         } message: {
             Text(chats.events.rsvpProblem ?? "")
-        }
-        .fullScreenCover(isPresented: isLivePageOpen, onDismiss: chats.live.pageClosed) {
-            LiveView(live: chats.live)
-                #if os(iOS)
-                .zoomsFromMiniPlayer(namespace: namespace)
-                #endif
         }
         .task(id: scenePhase == .background) {
             if scenePhase != .background { await chats.events.run() }
@@ -103,6 +104,7 @@ struct MainView: View {
     }
 
     private var openChatSlug: String? {
+        if scenePhase != .background, chats.live.isPageOpen { return chats.live.chat?.slug }
         guard scenePhase != .background, tab == .chat, case .chat(let chat) = chatPath.last else { return nil }
         return chat.slug
     }
@@ -112,6 +114,8 @@ struct MainView: View {
         guard let tap = push.tapped else { return }
         if let chat = tap.chatSlug.flatMap(chats.chat) {
             show(chat)
+        } else if let slug = tap.chatSlug, slug == chats.live.chat?.slug {
+            chats.live.isPageOpen = true
         } else if tap.chatSlug == nil || chats.isConnected {
             if let page = tap.page { openURL(page) }
         } else {

@@ -32,6 +32,43 @@ enum ChatScreen: Hashable, Identifiable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
+extension [ChatScreen] {
+    /// Goes back to a screen that the user came from, so that people and chats that lead to each other do not pile up.
+    @MainActor mutating func open(_ screen: ChatScreen) {
+        // Without this, the keyboard comes back with the chat later and covers the composer.
+        Keyboard.close()
+        if let index = firstIndex(of: screen) {
+            removeSubrange((index + 1)...)
+        } else {
+            append(screen)
+        }
+    }
+}
+
+struct ChatScreenView: View {
+    let screen: ChatScreen
+    let path: [ChatScreen]
+    let open: (ChatScreen) -> Void
+
+    var body: some View {
+        switch screen {
+        case .chat(let chat):
+            ChatView(chat: chat, open: open)
+                // A tapped notification can put one chat in the place of another.
+                .id(chat.slug)
+        case .channelInfo(let chat):
+            ChannelInfoView(chat: chat) { open(.profile(pid: $0)) }
+        case .profile(let pid):
+            let isFromDirectChat = path.prefix { $0 != screen }.contains { $0.chat?.personPID == pid }
+            ProfileView(pid: pid, isFromDirectChat: isFromDirectChat, open: open)
+        case .post(let message, let chat):
+            PostView(message: message, chat: chat)
+        case .settings:
+            SettingsView()
+        }
+    }
+}
+
 extension Chat {
     /// Who is in the chat: the channel info, or the profile of the other person in direct messages.
     var infoScreen: ChatScreen { personPID.map { .profile(pid: $0) } ?? .channelInfo(self) }
@@ -67,21 +104,7 @@ struct ChatListView: View {
                 .navigationTitle(chats.isConnected ? "Chats" : "Connecting…")
                 .toolbar { accountItem }
                 .navigationDestination(for: ChatScreen.self) { screen in
-                    switch screen {
-                    case .chat(let chat):
-                        ChatView(chat: chat, open: open)
-                            // A tapped notification can put one chat in the place of another.
-                            .id(chat.slug)
-                    case .channelInfo(let chat):
-                        ChannelInfoView(chat: chat) { open(.profile(pid: $0)) }
-                    case .profile(let pid):
-                        let isFromDirectChat = path.prefix { $0 != screen }.contains { $0.chat?.personPID == pid }
-                        ProfileView(pid: pid, isFromDirectChat: isFromDirectChat, open: open)
-                    case .post(let message, let chat):
-                        PostView(message: message, chat: chat)
-                    case .settings:
-                        SettingsView()
-                    }
+                    ChatScreenView(screen: screen, path: path) { path.open($0) }
                 }
         }
         #if os(Android)
@@ -94,17 +117,6 @@ struct ChatListView: View {
             Button("OK") {}
         } message: {
             Text(problem ?? "")
-        }
-    }
-
-    /// Goes back to a screen that the user came from, so that people and chats that lead to each other do not pile up.
-    private func open(_ screen: ChatScreen) {
-        // Without this, the keyboard comes back with the chat later and covers the composer.
-        Keyboard.close()
-        if let index = path.firstIndex(of: screen) {
-            path.removeSubrange((index + 1)...)
-        } else {
-            path.append(screen)
         }
     }
 
@@ -162,7 +174,7 @@ struct ChatListView: View {
         #if os(Android)
         // Skip draws a chevron in a navigation link, and cannot tint a separator.
         Button {
-            open(.chat(chat))
+            path.open(.chat(chat))
         } label: {
             ChatRow(chat: chat)
         }
@@ -197,7 +209,7 @@ struct ChatListView: View {
 
     private var accountMenu: some View {
         Menu {
-            Button("Settings") { open(.settings) }
+            Button("Settings") { path.open(.settings) }
             Button("Sign out") {
                 Task { await session.signOut() }
             }

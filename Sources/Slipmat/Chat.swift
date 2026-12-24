@@ -24,6 +24,9 @@ struct ChatSummary: Decodable {
     let artist: Artist?
     let dmOtherUser: Person?
     let lastMessage: ChatMessage?
+
+    /// Whether the chat is in the chat list. The channel of a live event is only in the live page.
+    var isListed: Bool { isHidden != true && flavor != "event" }
 }
 
 struct ChatArtist: Equatable {
@@ -67,10 +70,18 @@ struct DraftPhoto: Identifiable {
     let personPID: String?
     private(set) var name = "" { didSet { save() } }
     private(set) var photoURL: URL? { didSet { save() } }
-    /// The artist whose channel this is. The chat of an artist's crew has none.
+    /// The artist whose channel this is, or whose event. The chat of an artist's crew has none.
     private(set) var artist: ChatArtist? { didSet { save() } }
     var isMuted = false { didSet { save() } }
-    private(set) var messages: [ChatMessage] = [] { didSet { store.save(messages, replacing: oldValue, in: slug) } }
+    /// The messages for the live page, which shows event notices too.
+    private(set) var allMessages: [ChatMessage] = [] {
+        didSet {
+            store?.save(allMessages, replacing: oldValue, in: slug)
+            messages = allMessages.filter { !$0.isEventNotice }
+        }
+    }
+    /// The messages for the chat list.
+    private(set) var messages: [ChatMessage] = []
     private(set) var readState: ReadState? { didSet { save() } }
     /// `false` until the first page of history loads. Before that, `messages` can hold only the last message.
     private(set) var hasHistory = false { didSet { save() } }
@@ -82,10 +93,12 @@ struct DraftPhoto: Identifiable {
     private(set) var olderCursor: String?
     /// `nil` until the user opens the chat.
     var room: Room?
+    /// ElvisBot is never a member of a chat, but he answers in the chats of some live events.
+    var hasElvisBot = false
     /// The text that the user has written but not sent.
     var draft = "" { didSet { save() } }
     private(set) var draftPhotos: [DraftPhoto] = [] {
-        didSet { store.save(draftPhotos: draftPhotos.compactMap(\.photo), in: slug) }
+        didSet { store?.save(draftPhotos: draftPhotos.compactMap(\.photo), in: slug) }
     }
     /// One message has one photo, so each of these becomes a message.
     static let maxDraftPhotos = 10
@@ -98,12 +111,15 @@ struct DraftPhoto: Identifiable {
     /// The messages on their way, in the order in which they go out.
     @ObservationIgnored var sends: [(id: String, task: Task<Void, Never>)] = []
     @ObservationIgnored private var saved: ChatRecord
-    private let store: Store
+    /// `nil` if the chat list does not show the chat.
+    private let store: Store?
 
     nonisolated var id: String { slug }
     var isDirect: Bool { personPID != nil }
     var unreadCount: Int { readState?.unreadCount ?? 0 }
     var mentionCount: Int { readState?.mentionCount ?? 0 }
+    /// Whom a message can mention.
+    var mentionablePIDs: [String] { (room?.members ?? []) + (hasElvisBot ? [Profile.botPID] : []) }
 
     /// The newest photos of the messages that are loaded, because Slipmat has no list of all photos.
     var recentPhotos: [PhotoItem] {
@@ -127,12 +143,12 @@ struct DraftPhoto: Identifiable {
         !isFromArtist(message) && message.pid != "deleted_user"
     }
 
-    init(_ summary: ChatSummary, store: Store) {
+    init(_ summary: ChatSummary, store: Store?) {
         slug = summary.slug
         personPID = summary.dmOtherUser?.pid
         self.store = store
         saved = ChatRecord(slug: slug, personPID: personPID)
-        store.add(saved)
+        store?.add(saved)
     }
 
     init(_ record: ChatRecord, messages: [ChatMessage], draftPhotos: [ChatMessage.Photo], store: Store) {
@@ -144,7 +160,8 @@ struct DraftPhoto: Identifiable {
         _photoURL = record.photoURL
         _artist = record.artist
         _isMuted = record.isMuted
-        _messages = messages
+        _allMessages = messages
+        _messages = messages.filter { !$0.isEventNotice }
         _readState = record.readState
         _hasHistory = record.hasHistory
         _gapID = record.gapID
@@ -160,22 +177,23 @@ struct DraftPhoto: Identifiable {
             draft: draft, hasHistory: hasHistory, gapID: gapID, readState: readState)
         guard record != saved else { return }
         saved = record
-        store.save(record)
+        store?.save(record)
     }
 
     func update(_ summary: ChatSummary, readState: ReadState?) {
         name = summary.dmOtherUser?.nick ?? summary.name
         photoURL = (summary.dmOtherUser?.photoUrl ?? summary.artist?.photoUrl).flatMap { URL(string: $0) }
-        artist = summary.flavor == "artist" ? summary.artist.map { ChatArtist(slug: $0.slug, name: $0.name) } : nil
+        artist = ["artist", "event"].contains(summary.flavor)
+            ? summary.artist.map { ChatArtist(slug: $0.slug, name: $0.name) } : nil
         isMuted = summary.notificationsMuted ?? false
         self.readState = readState
         if let last = summary.lastMessage {
-            if hasHistory, gapID == nil, !messages.contains(where: { $0.id == last.id && $0.delivery == nil }) {
-                gapID = messages.last { $0.delivery == nil }?.id
+            if hasHistory, gapID == nil, !allMessages.contains(where: { $0.id == last.id && $0.delivery == nil }) {
+                gapID = allMessages.last { $0.delivery == nil }?.id
                 hasHistory = gapID != nil
             }
             // The summary can confirm a text that this device sent. It lacks photos and cards, so nothing else changes.
-            let known = messages.first { $0.id == last.id }
+            let known = allMessages.first { $0.id == last.id }
             if known == nil || known?.delivery != nil && known?.photo == nil { merge([last]) }
         }
     }
@@ -183,10 +201,10 @@ struct DraftPhoto: Identifiable {
     /// Shows the page of the newest messages. Loaded messages before the page stay only if the page reaches them,
     /// because otherwise messages can be missing in between.
     func show(newest page: [ChatMessage], olderCursor: String?) {
-        let end = messages.last { $0.delivery == nil && (gapID == nil || $0.id == gapID) }
+        let end = allMessages.last { $0.delivery == nil && (gapID == nil || $0.id == gapID) }
         let reachesLoaded = if hasHistory, let end, let first = page.first { !(end < first) } else { false }
         let pageIDs = Set(page.map(\.id))
-        messages.removeAll { message in
+        allMessages.removeAll { message in
             guard message.delivery == nil, let first = page.first, let last = page.last, message < last,
                   !pageIDs.contains(message.id)
             else { return false }
@@ -205,7 +223,7 @@ struct DraftPhoto: Identifiable {
 
     /// Slipmat sends a message again when it changes, and the versions can come in any order.
     func merge(_ incoming: [ChatMessage]) {
-        var merged = messages
+        var merged = allMessages
         var indexes = Dictionary(uniqueKeysWithValues: merged.indices.map { (merged[$0].id, $0) })
         for var message in incoming {
             if let index = indexes[message.id] {
@@ -219,8 +237,8 @@ struct DraftPhoto: Identifiable {
                 merged.append(message)
             }
         }
-        merged.removeAll { $0.isHidden || $0.isEventNotice }
-        messages = Self.inOrder(merged)
+        merged.removeAll(where: \.isHidden)
+        allMessages = Self.inOrder(merged)
     }
 
     /// The messages on their way are last, because the server gives them the time at which they arrive.
@@ -230,17 +248,17 @@ struct DraftPhoto: Identifiable {
 
     /// Does nothing if the server has already sent the message back.
     func setDelivery(_ delivery: ChatMessage.Delivery?, of id: String) {
-        guard let index = messages.firstIndex(where: { $0.id == id && $0.delivery != nil }) else { return }
-        var changed = messages
+        guard let index = allMessages.firstIndex(where: { $0.id == id && $0.delivery != nil }) else { return }
+        var changed = allMessages
         changed[index].delivery = delivery
-        messages = delivery == .sending ? Self.inOrder(changed) : changed
+        allMessages = delivery == .sending ? Self.inOrder(changed) : changed
     }
 
     /// Adds what the server tells about a photo that has arrived there.
     func setUploaded(_ photo: ChatMessage.Photo, of id: String) {
-        guard let index = messages.firstIndex(where: { $0.id == id && $0.delivery != nil }) else { return }
-        messages[index].photo?.url = photo.url
-        messages[index].photo?.thumbnailUrl = photo.thumbnailUrl
+        guard let index = allMessages.firstIndex(where: { $0.id == id && $0.delivery != nil }) else { return }
+        allMessages[index].photo?.url = photo.url
+        allMessages[index].photo?.thumbnailUrl = photo.thumbnailUrl
     }
 
     /// Adds a photo that is still loading to the draft. Returns `nil` if there are too many.
@@ -267,23 +285,23 @@ struct DraftPhoto: Identifiable {
     }
 
     func setReaction(_ reaction: String?, of pid: String, to id: String) {
-        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        var reactions = messages[index].reactions ?? [:]
+        guard let index = allMessages.firstIndex(where: { $0.id == id }) else { return }
+        var reactions = allMessages[index].reactions ?? [:]
         reactions[pid] = reaction
-        messages[index].reactions = reactions
+        allMessages[index].reactions = reactions
     }
 
     func remove(_ message: ChatMessage) {
-        messages.removeAll { $0.id == message.id }
+        allMessages.removeAll { $0.id == message.id }
     }
 
     func removeMessages(from pids: Set<String>) {
-        messages.removeAll { pids.contains($0.pid) }
+        allMessages.removeAll { pids.contains($0.pid) }
     }
 
     /// Tells that messages can be missing anywhere in the history. See `gapID`.
     func markIncomplete() {
-        gapID = messages.first { $0.delivery == nil }?.id
+        gapID = allMessages.first { $0.delivery == nil }?.id
     }
 
     func countUnread(_ message: ChatMessage) {
@@ -300,6 +318,8 @@ struct DraftPhoto: Identifiable {
     /// The last message that the user has read without a gap. A jump over unread messages leaves them unread.
     var readTarget: ChatMessage? {
         guard let first = messages.firstIndex(where: { $0.id == readState?.firstUnreadId }) else { return nil }
-        return messages[first...].prefix { seenIDs.contains($0.id) }.last { $0.delivery == nil }
+        // Slipmat does not store an abuse notice, so it cannot be the read position.
+        return messages[first...].prefix { seenIDs.contains($0.id) }
+            .last { $0.delivery == nil && $0.details?.abuseNotice != true }
     }
 }

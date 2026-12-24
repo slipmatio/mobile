@@ -121,6 +121,8 @@ final class Store: @unchecked Sendable {
                 try db.exec(sql: "UPDATE messages SET as_artist = old_as_artist WHERE failure IS NOT NULL")
                 try db.exec(sql: "ALTER TABLE messages DROP COLUMN old_as_artist")
             },
+            // JSON, because only the app reads it, and always as a whole.
+            { db in try db.exec(sql: "ALTER TABLE messages ADD COLUMN details TEXT") },
         ])
         return db
     }
@@ -343,6 +345,7 @@ extension Store {
             SQLValue(message.post?.kind), SQLValue(message.post?.title), SQLValue(message.post?.lang),
             SQLValue(message.post?.lines), SQLValue(failure), SQLValue(message.photo?.thumbnailUrl),
             SQLValue(message.photo?.file), SQLValue(message.asArtist.map { $0 ? 1 : 0 }),
+            SQLValue(try message.details.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }),
         ])
         for pid in message.mentions { try db.insert("mentions", [id, .text(pid)]) }
         for (pid, reaction) in message.reactions ?? [:] { try db.insert("reactions", [id, .text(pid), .text(reaction)]) }
@@ -397,7 +400,7 @@ extension Store {
         for row in try db.selectAll(sql: """
             SELECT id, slug, type, pid, nick, content, created_at, last_modified_at, event_type,
             photo_url, photo_width, photo_height, post_kind, post_title, post_lang, post_lines, failure,
-            photo_thumbnail_url, photo_file, as_artist
+            photo_thumbnail_url, photo_file, as_artist, details
             FROM messages ORDER BY slug, created_at, id
             """) {
             let id = row[0].textValue!
@@ -412,7 +415,10 @@ extension Store {
                     MarkdownPost(kind: $0, title: row[13].textValue, lang: row[14].textValue, lines: row[15].int)
                 },
                 cards: cards[id] ?? [], reactions: reactions[id] ?? [:],
-                delivery: row[16].textValue.map { .failed($0) }, asArtist: row[19].int.map { $0 == 1 }))
+                delivery: row[16].textValue.map { .failed($0) }, asArtist: row[19].int.map { $0 == 1 },
+                details: row[20].textValue.flatMap {
+                    try? JSONDecoder().decode(ChatMessage.Details.self, from: Data($0.utf8))
+                }))
         }
         return messages
     }

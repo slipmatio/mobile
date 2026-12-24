@@ -3,6 +3,8 @@ import SwiftUI
 struct MessageList: View {
     @Environment(ChatSession.self) private var chats
     let chat: Chat
+    /// See `ChatPane`.
+    let isLive: Bool
     /// How much of the top of the list is behind the header.
     let topInset: CGFloat
     let openPhoto: (URL) -> Void
@@ -32,15 +34,16 @@ struct MessageList: View {
     nonisolated fileprivate static let endMargin: CGFloat = 60
 
     init(
-        chat: Chat, topInset: CGFloat, openPhoto: @escaping (URL) -> Void,
+        chat: Chat, isLive: Bool, topInset: CGFloat, openPhoto: @escaping (URL) -> Void,
         openProfile: @escaping (_ pid: String) -> Void, openPost: @escaping (ChatMessage) -> Void
     ) {
         self.chat = chat
+        self.isLive = isLive
         self.topInset = topInset
         self.openPhoto = openPhoto
         self.openProfile = openProfile
         self.openPost = openPost
-        let unread = chat.messages.first { $0.id == chat.readState?.firstUnreadId }
+        let unread = isLive ? nil : chat.messages.first { $0.id == chat.readState?.firstUnreadId }
         _firstUnreadID = State(initialValue: unread?.id)
         _isAtEnd = State(initialValue: unread == nil)
         _holdsUnread = State(initialValue: unread != nil)
@@ -53,14 +56,12 @@ struct MessageList: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
-                        MessageRow(
-                            row: row, chat: chat, openPhoto: openPhoto, openProfile: openProfile, openPost: openPost,
-                            react: react)
+                        content(of: row)
                             // In the row, because `scrollTo` ends at the edge of the row.
-                            .padding(.bottom, row.id == chat.messages.last?.id ? 8 : 0)
-                            .padding(.top, row.id == chat.messages.first?.id ? max(0, shownInset - openingInset) : 0)
+                            .padding(.bottom, row.id == messages.last?.id ? 8 : 0)
+                            .padding(.top, row.id == messages.first?.id ? max(0, shownInset - openingInset) : 0)
                             .onAppear { appeared(row.message, proxy) }
-                            .task(id: row.id == chat.messages.first?.id) { await loadOlder(from: row.message) }
+                            .task(id: row.id == messages.first?.id) { await loadOlder(from: row.message) }
                     }
                 }
                 .padding(.top, 8)
@@ -114,14 +115,14 @@ struct MessageList: View {
                 }
             }
             #endif
-            .onChange(of: chat.messages.last?.id) {
-                if isAtEnd || chat.messages.last?.delivery != nil { scrollToEnd(proxy) }
+            .onChange(of: messages.last?.id) {
+                if isAtEnd || messages.last?.delivery != nil { scrollToEnd(proxy) }
             }
             // The unread messages can come after the list opens, below or above the saved ones.
             .onChange(of: chat.gapID) { goToUnread(proxy) }
-            .onChange(of: chat.messages.first?.id) { goToUnread(proxy) }
+            .onChange(of: messages.first?.id) { goToUnread(proxy) }
             // A message that fails gets one more line, and Slipmat adds cards some seconds after the message.
-            .onChange(of: chat.messages) {
+            .onChange(of: messages) {
                 if isAtEnd { scrollToEnd(proxy) }
             }
         }
@@ -134,12 +135,31 @@ struct MessageList: View {
         }
     }
 
+    private var messages: [ChatMessage] { isLive ? chat.allMessages : chat.messages }
+
     private var rows: [MessageRow.Item] {
-        MessageRow.Item.items(of: chat, firstUnreadID: firstUnreadID, ownPID: chats.account.pid)
+        let ownPID = chats.account.pid
+        if isLive { return messages.map { MessageRow.Item(message: $0, isOwn: $0.pid == ownPID) } }
+        return MessageRow.Item.items(of: chat, firstUnreadID: firstUnreadID, ownPID: ownPID)
+    }
+
+    /// In a stack, so that each row is one view.
+    private func content(of row: MessageRow.Item) -> some View {
+        VStack(spacing: 0) {
+            if isLive {
+                LiveMessageRow(
+                    row: row, chat: chat, openPhoto: openPhoto, openProfile: openProfile,
+                    openPost: { openPost(row.message) })
+            } else {
+                MessageRow(
+                    row: row, chat: chat, openPhoto: openPhoto, openProfile: openProfile, openPost: openPost,
+                    react: react)
+            }
+        }
     }
 
     /// The message where the list opens.
-    private var startID: String? { firstUnreadID ?? chat.messages.last?.id }
+    private var startID: String? { firstUnreadID ?? messages.last?.id }
 
     private func appeared(_ message: ChatMessage, _ proxy: ScrollViewProxy) {
         if message.id == startID { hasReachedStart = true }
@@ -155,7 +175,7 @@ struct MessageList: View {
     }
 
     private func loadOlder(from message: ChatMessage) async {
-        guard message.id == chat.messages.first?.id else { return }
+        guard message.id == messages.first?.id else { return }
         // While the list opens, it shows the oldest row for a moment. The task ends when the row goes off screen, but
         // on a slow device the wait can end first.
         try? await Task.sleep(for: .milliseconds(200))
@@ -172,7 +192,7 @@ struct MessageList: View {
     }
 
     private func goToUnread(_ proxy: ScrollViewProxy) {
-        guard chat.gapID == nil, isAtEnd, let id = chat.readState?.firstUnreadId,
+        guard !isLive, chat.gapID == nil, isAtEnd, let id = chat.readState?.firstUnreadId,
               chat.messages.contains(where: { $0.id == id })
         else { return }
         firstUnreadID = id
@@ -190,7 +210,7 @@ struct MessageList: View {
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
         holdsUnread = false
         // An animated scroll over rows of unknown height stops before the end.
-        if let last = chat.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+        if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
     }
 
     private func endButton(action: @escaping () -> Void) -> some View {
