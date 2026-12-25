@@ -5,13 +5,13 @@ struct QueueView: View {
     private enum Row: Identifiable {
         case caption
         case heading(String)
-        case request(SongRequest)
+        case item(QueueItem)
 
         var id: String {
             switch self {
             case .caption: "caption"
             case .heading(let title): "heading/\(title)"
-            case .request(let request): request.id
+            case .item(let item): item.id
             }
         }
     }
@@ -41,7 +41,7 @@ struct QueueView: View {
                         ZStack(alignment: .leading) { view(of: row) }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .prefetchesCovers(after: row, in: rows) { row in
-                                if case .request(let request) = row { room.song(of: request).artwork } else { nil }
+                                if case .item(let item) = row { room.song(of: item).artwork } else { nil }
                             }
                             .requestRow(trailing: 12)
                     }
@@ -80,16 +80,16 @@ struct QueueView: View {
     }
 
     private var rows: [Row] {
-        let soon = room.requests.filter { $0.status == .queued }
-        let pending = room.requests.filter { $0.status == .pending }
-        let handled = room.requests.filter {
-            $0.status == .completed || room.isOwn($0) && ($0.status == .unavailable || $0.status == .dismissed)
-        }.sorted { $0.createdAt > $1.createdAt }
+        let soon = room.queue.filter { $0.status == .queued }
+        let pending = room.queue.filter { $0.status == .pending }
+        let handled = room.queue.filter {
+            $0.status == .completed || !$0.own.isEmpty && ($0.status == .unavailable || $0.status == .dismissed)
+        }.sorted { $0.requests[0].createdAt > $1.requests[0].createdAt }
         var rows = [Row.caption]
-        for (title, requests) in [("Playing soon", soon), ("Up for votes", pending), ("Played", handled)]
-        where !requests.isEmpty {
+        for (title, items) in [("Playing soon", soon), ("Up for votes", pending), ("Played", handled)]
+        where !items.isEmpty {
             rows.append(.heading(title))
-            rows += requests.map(Row.request)
+            rows += items.map(Row.item)
         }
         return rows
     }
@@ -106,8 +106,8 @@ struct QueueView: View {
                 .padding(.top, 22)
                 .padding(.bottom, 6)
                 .accessibilityAddTraits(.isHeader)
-        case .request(let request):
-            QueueRow(request: request)
+        case .item(let item):
+            QueueRow(item: item)
         }
     }
 }
@@ -116,11 +116,11 @@ struct QueueRow: View {
     @Environment(RequestRoom.self) private var room
     @Environment(RequestNavigation.self) private var navigation
     @Environment(ChatSession.self) private var chats
-    let request: SongRequest
+    let item: QueueItem
     @State private var asksToWithdraw = false
 
     var body: some View {
-        let song = room.song(of: request)
+        let song = room.song(of: item)
         HStack(spacing: 8) {
             Button {
                 navigation.open(song)
@@ -128,14 +128,18 @@ struct QueueRow: View {
                 HStack(spacing: 12) {
                     SongCover(song, size: .row, side: 56)
                     VStack(alignment: .leading, spacing: 2) {
-                        SongText(title: song.title, detail: song.target.isArtist ? "Any song" : song.target.credit)
-                        Text(requester)
+                        SongText(
+                            title: song.title,
+                            detail: song.target.isArtist
+                                ? "Any song"
+                                : [song.target.credit, item.versions].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text(requesters)
                             .font(.system(size: 13))
-                            .foregroundStyle(room.isOwn(request) ? Theme.friend : Theme.muted)
+                            .foregroundStyle(!item.own.isEmpty ? Theme.friend : Theme.muted)
                             .lineLimit(1)
                     }
                 }
-                .opacity(request.isOpen ? 1 : 0.6)
+                .opacity(item.isOpen ? 1 : 0.6)
                 #if !os(Android)
                 .contentShape(Rectangle())
                 #endif
@@ -148,28 +152,33 @@ struct QueueRow: View {
         .padding(.vertical, 8)
     }
 
-    private var requester: String {
-        if room.isOwn(request) {
-            return switch request.votes {
+    private var requesters: String {
+        if !item.own.isEmpty {
+            // Without the user.
+            return switch item.wants - 1 {
             case 0: "Your request"
             case 1: "Your request · 1 vote"
-            default: "Your request · \(request.votes) votes"
+            default: "Your request · \(item.wants - 1) votes"
             }
         }
-        if request.isFromArtist { return "Added by \(room.event.artist.name)" }
-        let name = chats.profiles[request.requesterPID]?.nick ?? request.guestName
-        // A space keeps the height until the name is known.
-        return name.isEmpty ? " " : "By \(name)"
+        if item.requests.allSatisfy(\.isFromArtist) { return "Added by \(room.event.artist.name)" }
+        var names: [String] = []
+        for request in item.requests where !request.isFromArtist {
+            let name = chats.profiles[request.requesterPID]?.nick ?? request.guestName
+            if !name.isEmpty, !names.contains(name) { names.append(name) }
+        }
+        // A space keeps the height until the names are known.
+        return names.isEmpty ? " " : "By \(names.joined(separator: ", "))"
     }
 
     @ViewBuilder private var trailing: some View {
-        if !request.isOpen {
-            Text(request.status == .completed ? "Played" : "Not available")
+        if !item.isOpen {
+            Text(item.status == .completed ? "Played" : "Not available")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.muted)
-        } else if !room.isOwn(request) {
-            VoteButton(request: request)
-        } else if request.status == .pending {
+        } else if item.own.isEmpty {
+            VoteButton(item: item)
+        } else if !item.withdrawable.isEmpty {
             Button {
                 asksToWithdraw = true
             } label: {
@@ -188,8 +197,8 @@ struct QueueRow: View {
                     #endif
             }
             .buttonStyle(.plain)
-            .withdrawDialog(isPresented: $asksToWithdraw, title: request.target.title) {
-                _ = await room.withdraw(request)
+            .withdrawDialog(isPresented: $asksToWithdraw, title: item.lead.target.title) {
+                _ = await room.withdraw(item)
             }
         }
     }

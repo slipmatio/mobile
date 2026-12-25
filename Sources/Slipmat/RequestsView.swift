@@ -38,7 +38,7 @@ struct RequestsView: View {
                 .tag(Tab.songs)
             RequestStack(navigation: queue) { QueueView { tab = .songs } }
                 .tabItem { SymbolLabel("Queue", symbol: "list.bullet") }
-                .badge(room.requests.filter(\.isOpen).count)
+                .badge(room.queue.filter(\.isOpen).count)
                 .tag(Tab.queue)
         }
         .tint(Theme.accent)

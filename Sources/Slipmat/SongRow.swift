@@ -105,8 +105,8 @@ struct SongBadge: View {
     let song: Song
 
     var body: some View {
-        if let request = room.request(for: song) {
-            if room.isOwn(request) { RequestedBadge() } else { VoteButton(request: request) }
+        if let item = room.item(for: song) {
+            if item.own.isEmpty { VoteButton(item: item) } else { RequestedBadge() }
         }
     }
 }
@@ -150,18 +150,18 @@ struct RequestedBadge: View {
     }
 }
 
-/// The votes for a request. A tap adds the vote of the user, or takes it back.
+/// How many people want a song. A tap adds the vote of the user, or takes it back.
 struct VoteButton: View {
     @Environment(RequestRoom.self) private var room
-    let request: SongRequest
+    let item: QueueItem
 
     var body: some View {
         Button {
-            Task { await room.toggleVote(request) }
+            Task { await room.toggleVote(item.voted) }
         } label: {
             HStack(spacing: 5) {
                 Symbol("arrow.up", size: 12)
-                Text(request.votes == 0 ? "Vote" : "\(request.votes)")
+                Text("\(item.wants)")
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize()
@@ -169,7 +169,7 @@ struct VoteButton: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(minWidth: 52, minHeight: 32)
-            .background(request.hasVoted ? Theme.accent : Color.white.opacity(0.1))
+            .background(item.hasVoted ? Theme.accent : Color.white.opacity(0.1))
             .clipShape(Capsule())
             .frame(minHeight: 44)
             #if !os(Android)
@@ -177,8 +177,8 @@ struct VoteButton: View {
             #endif
         }
         .buttonStyle(.plain)
-        .sensoryFeedback(.selection, trigger: request.hasVoted)
-        .accessibilityLabel("\(request.hasVoted ? "Remove vote" : "Vote") for \(request.target.title), \(request.votes)")
+        .sensoryFeedback(.selection, trigger: item.hasVoted)
+        .accessibilityLabel("\(item.hasVoted ? "Remove vote" : "Vote") for \(item.lead.target.title), \(item.wants)")
     }
 }
 

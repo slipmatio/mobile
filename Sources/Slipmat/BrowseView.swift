@@ -54,7 +54,7 @@ struct Shelves: View {
             if !wanted.isEmpty {
                 ShelfTitle("Most wanted now")
                 shelfRow {
-                    ForEach(wanted) { WantedCard(request: $0) }
+                    ForEach(wanted) { WantedCard(item: $0) }
                 }
             }
             if catalog.topArtists.count > 2 {
@@ -85,8 +85,8 @@ struct Shelves: View {
         }
     }
 
-    private var wanted: [SongRequest] {
-        Array(room.requests.filter { $0.isOpen && $0.votes > 0 }.sorted { $0.votes > $1.votes }.prefix(12))
+    private var wanted: [QueueItem] {
+        Array(room.queue.filter { $0.isOpen && $0.wants > 1 }.sorted { $0.wants > $1.wants }.prefix(12))
     }
 
     private func shelfRow(@ViewBuilder _ cards: () -> some View) -> some View {
@@ -182,11 +182,11 @@ struct ShoutoutButton: View {
 struct WantedCard: View {
     @Environment(RequestRoom.self) private var room
     @Environment(RequestNavigation.self) private var navigation
-    let request: SongRequest
+    let item: QueueItem
     private static let side: CGFloat = 148
 
     var body: some View {
-        let song = room.song(of: request)
+        let song = room.song(of: item)
         Button {
             navigation.open(song)
         } label: {
@@ -198,10 +198,10 @@ struct WantedCard: View {
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topTrailing) {
-            if room.isOwn(request) {
+            if !item.own.isEmpty {
                 HStack(spacing: 4) {
                     Symbol("arrow.up", size: 11)
-                    Text("\(request.votes)")
+                    Text("\(item.wants)")
                         .font(.system(size: 14, weight: .semibold))
                 }
                 .foregroundStyle(.white)
@@ -211,7 +211,7 @@ struct WantedCard: View {
                 .clipShape(Capsule())
                 .padding(7)
             } else {
-                VoteButton(request: request)
+                VoteButton(item: item)
                     .background { Capsule().fill(Color.black.opacity(0.6)).frame(height: 32) }
                     .padding(.trailing, 6)
             }

@@ -6,8 +6,14 @@ struct Song: Identifiable, Hashable, Sendable {
     let id: String
     let target: RequestTarget
     var album = ""
+    /// Empty for a song with several versions, because it depends on the one that the artist plays.
     var seconds: Int?
+    var bpm: Int?
     var artwork: Artwork?
+    /// The ones that the artist has.
+    var versions: [Version] = []
+    /// The one that the listener wants, or `nil` for any.
+    var version: Version?
 
     init(_ target: RequestTarget, album: String = "", seconds: Int? = nil, artwork: Artwork? = nil) {
         id = target.key
@@ -25,11 +31,55 @@ struct Song: Identifiable, Hashable, Sendable {
             .joined(separator: " · ")
     }
 
-    var length: String? {
-        guard let seconds, seconds > 0 else { return nil }
-        let rest = seconds % 60
-        return "\(seconds / 60):\(rest < 10 ? "0" : "")\(rest)"
+    var length: String? { seconds?.length }
+
+    /// A single version without a name is the song itself.
+    var hasChoice: Bool { versions.count > 1 || versions.contains { !$0.name.isEmpty } }
+
+    /// The song in one version.
+    func only(_ version: Version) -> Song {
+        var song = Song(
+            RequestTarget(kind: .track, id: version.trackID, title: title, credit: target.credit), album: version.album,
+            seconds: version.seconds, artwork: version.artwork ?? artwork)
+        song.bpm = version.bpm
+        song.version = version
+        return song
     }
+}
+
+/// A version of a song.
+struct Version: Identifiable, Hashable, Sendable {
+    let id: String
+    /// The file that a new request names. Empty in the queue.
+    var trackID = ""
+    /// Empty for a version whose title says nothing more than the title of the song.
+    let name: String
+    let seconds: Int?
+    var bpm: Int?
+    var album = ""
+    var artwork: Artwork?
+
+    /// Two versions without a name differ only in length.
+    var label: String { name.isEmpty ? seconds?.length ?? "" : name }
+
+    /// What follows the label.
+    var detail: String { [name.isEmpty ? nil : seconds?.length, bpm?.tempo].compactMap { $0 }.joined(separator: " · ") }
+
+    /// For the queue, where the length does not matter.
+    var summary: String { [label, bpm?.tempo ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") }
+}
+
+extension Int {
+    /// Of a song, in seconds.
+    var length: String? {
+        guard self > 0 else { return nil }
+        func padded(_ number: Int) -> String { "\(number < 10 ? "0" : "")\(number)" }
+        let minutes = self / 60
+        return minutes < 60
+            ? "\(minutes):\(padded(self % 60))" : "\(minutes / 60):\(padded(minutes % 60)):\(padded(self % 60))"
+    }
+
+    var tempo: String { "\(self) BPM" }
 }
 
 /// An artist whose songs the user can browse.
@@ -116,12 +166,11 @@ final class Catalog: Sendable {
     private let songKeys: [String]
     private let songIndex: TextIndex
     private let artistIndex: TextIndex
-    /// The numbers of the songs by the keys of their targets. Without separate versions, a song also has the keys of
-    /// its versions.
+    /// The numbers of the songs by the keys of their targets. A song also has the keys of its versions.
     private let numbers: [String: Int]
 
-    init(_ versions: [SongVersion], artists people: [CatalogArtist], showsVersions: Bool) {
-        let groups = Self.songs(of: versions, showsVersions: showsVersions)
+    init(_ versions: [SongVersion], artists people: [CatalogArtist]) {
+        let groups = Self.songs(of: versions)
         let folded = groups.songs.map { (title: $0.title.folded, credit: $0.target.credit.folded) }
         let unsortedKeys = groups.songs.indices.map { groups.songs[$0].title.alphabetical + "\u{1}" + folded[$0].credit }
         let order = Alphabet.sorted(unsortedKeys)
@@ -131,7 +180,11 @@ final class Catalog: Sendable {
         var songs = order.map { groups.songs[$0] }
         let keys = order.map { unsortedKeys[$0] }
         var index = TextIndex()
-        for number in order { index.append(folded[number].title, folded[number].credit) }
+        for number in order {
+            // The space makes a match in the name of a version worse than one at the start of a title.
+            let names = groups.songs[number].versions.map { " " + $0.name.folded }.joined()
+            index.append(folded[number].title, folded[number].credit, names)
+        }
 
         // The artists of each song: those whom Slipmat knows, or else the credit as it is written.
         var byID: [String: CatalogArtist] = [:]
@@ -189,37 +242,38 @@ final class Catalog: Sendable {
     /// Credits that name no artist.
     private static let noArtists: Set = ["unknown artist", "unknown", "various artists", "various"]
 
-    /// The songs, which version of each to read more from, and the numbers of the songs by key.
-    private static func songs(
-        of versions: [SongVersion], showsVersions: Bool
-    ) -> (songs: [Song], versions: [Int], numbers: [String: Int]) {
+    /// The songs, which file of each to read more from, and the numbers of the songs by key.
+    private static func songs(of files: [SongVersion]) -> (songs: [Song], versions: [Int], numbers: [String: Int]) {
         var songs: [Song] = []
         var sources: [Int] = []
         var numbers: [String: Int] = [:]
-        for (source, version) in versions.enumerated() {
-            let trackKey = "track:\(version.id)"
-            guard !showsVersions, !version.songID.isEmpty else {
-                numbers[trackKey] = songs.count
+        for (source, file) in files.enumerated() {
+            let target = RequestTarget(kind: .song, id: file.songID, title: file.songTitle, credit: file.songCredit)
+            let number = numbers[target.key] ?? songs.count
+            if number == songs.count {
+                numbers[target.key] = number
                 sources.append(source)
-                songs.append(Song(
-                    RequestTarget(
-                        kind: .track, id: version.id, title: version.title,
-                        credit: version.credit.isEmpty ? version.songCredit : version.credit),
-                    album: version.album, seconds: version.seconds, artwork: version.artwork ?? version.songArtwork))
-                continue
+                songs.append(Song(target, artwork: file.songArtwork))
             }
-            let target = RequestTarget(
-                kind: .song, id: version.songID, title: version.songTitle, credit: version.songCredit)
-            if let number = numbers[target.key] {
-                numbers[trackKey] = number
-                songs[number].seconds = songs[number].seconds ?? version.seconds
-                songs[number].artwork = songs[number].artwork ?? version.songArtwork
-                if songs[number].album.isEmpty { songs[number].album = version.album }
+            numbers["track:\(file.id)"] = number
+            songs[number].artwork = songs[number].artwork ?? file.songArtwork
+            if let known = songs[number].versions.firstIndex(where: { $0.id == file.versionID }) {
+                songs[number].versions[known].bpm = songs[number].versions[known].bpm ?? file.bpm
             } else {
-                numbers[target.key] = songs.count
-                numbers[trackKey] = songs.count
-                sources.append(source)
-                songs.append(Song(target, album: version.album, seconds: version.seconds, artwork: version.songArtwork))
+                songs[number].versions.append(Version(
+                    id: file.versionID, trackID: file.id, name: file.name, seconds: file.seconds, bpm: file.bpm,
+                    album: file.album, artwork: file.artwork))
+            }
+        }
+        for number in songs.indices {
+            if songs[number].versions.count > 1 {
+                songs[number].versions.sort {
+                    ($0.name, $0.seconds ?? 0, $0.bpm ?? 0) < ($1.name, $1.seconds ?? 0, $1.bpm ?? 0)
+                }
+            } else if let version = songs[number].versions.first {
+                songs[number].album = version.album
+                songs[number].seconds = version.seconds
+                songs[number].bpm = version.bpm
             }
         }
         return (songs, sources, numbers)

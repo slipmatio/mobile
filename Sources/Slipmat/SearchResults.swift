@@ -115,14 +115,20 @@ struct SearchResults: View {
 
     /// Without what the artist has. Spotify can find two artists of one name, and the ID of an artist is the name.
     private var newFromSpotify: [Song] {
-        var known = Set(songs.map(Self.key))
+        var known = Set(songs.flatMap { song in
+            [Self.key(song)] + song.versions.map { Self.key(song, version: $0.name) }
+        })
         var names = Set(artists.map(\.name.folded))
         return spotify.filter {
             $0.target.isArtist ? names.insert($0.title.folded).inserted : known.insert(Self.key($0)).inserted
         }
     }
 
-    private static func key(_ song: Song) -> String { "\(song.title.folded)\u{1}\(song.target.credit.folded)" }
+    /// Spotify writes "Sandstorm - JS16 Remix" and "A, B" where the artist can have "Sandstorm (JS16 Remix)" and "A & B".
+    private static func key(_ song: Song, version: String = "") -> String {
+        [song.target.credit, song.title + version].map { $0.folded.filter { $0.isLetter || $0.isNumber } }
+            .joined(separator: "\u{1}")
+    }
 
     @ViewBuilder private func view(of row: Row) -> some View {
         switch row {

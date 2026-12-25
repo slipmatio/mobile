@@ -118,7 +118,7 @@ final class SongTableController: UITableViewController {
     private func followRequests() {
         withObservationTracking {
             canRequest = room.canRequest
-            _ = room.openRequests
+            _ = room.openItems
         } onChange: { [weak self] in
             // The change comes after this call.
             Task { @MainActor in
@@ -379,8 +379,8 @@ private final class SongCell: UITableViewCell {
         guard case .wanted(_, let hasVoted) = state else { return }
         accessibilityCustomActions = [
             UIAccessibilityCustomAction(name: hasVoted ? "Remove vote" : "Vote") { _ in
-                guard let request = room.request(for: song) else { return false }
-                Task { await room.toggleVote(request) }
+                guard let item = room.item(for: song) else { return false }
+                Task { await room.toggleVote(item.voted) }
                 return true
             }
         ]
@@ -389,7 +389,7 @@ private final class SongCell: UITableViewCell {
     private var spokenState: String? {
         switch state {
         case .requested: "Requested"
-        case .wanted(let votes, _): votes == 1 ? "1 vote" : "\(votes) votes"
+        case .wanted(let count, _): count == 1 ? "1 vote" : "\(count) votes"
         case .available, nil: nil
         }
     }

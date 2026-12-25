@@ -9,21 +9,23 @@ import SkipFuse
         case available
         /// The user has asked for it.
         case requested
-        /// Someone else has asked for it.
-        case wanted(votes: Int, hasVoted: Bool)
+        /// Only others have asked for it.
+        case wanted(count: Int, hasVoted: Bool)
     }
 
     let event: Event
     var session: RequestSession
     private(set) var requests: [SongRequest] = []
+    /// `requests` by song: what the artist plays soon first, then the most wanted, then the oldest.
+    private(set) var queue: [QueueItem] = []
     private(set) var hasQueue = false
     /// Why the queue on screen is not up to date.
     private(set) var queueProblem: String?
     /// `nil` until the first download is complete.
     private(set) var catalog: Catalog?
     private(set) var catalogProblem: String?
-    /// The requests that the artist has not handled yet, by the ID of the song.
-    private(set) var openRequests: [String: SongRequest] = [:]
+    /// The songs that the artist has not handled yet, by `QueueItem.keys`.
+    private(set) var openItems: [String: QueueItem] = [:]
     /// The requests of the user, also those that the artist has handled. Stored, because every song in a list needs it.
     private var ownCount = 0
     /// The IDs of the shout-outs without a song that the user has sent.
@@ -76,11 +78,9 @@ import SkipFuse
     }
 
     private func readCatalog() async throws {
-        guard let saved = try await catalogs.catalog(of: event.artist.slug, showsVersions: session.showVersions)
-        else { return }
+        guard let saved = try await catalogs.catalog(of: event.artist.slug) else { return }
         version = saved.version
         catalog = saved.catalog
-        sortRequests()
     }
 
     func forgetCatalog() {
@@ -107,7 +107,7 @@ import SkipFuse
             ownShoutouts = Set(submissions.filter { $0.isOnlyShoutout && isOwn($0) }.map(\.id))
             hasQueue = true
             queueProblem = nil
-            sortRequests()
+            updateQueue()
         } catch {
             queueProblem = error.localizedDescription
         }
@@ -126,13 +126,13 @@ import SkipFuse
         } else {
             requests.append(request)
         }
-        sortRequests()
+        updateQueue()
     }
 
     func remove(_ id: String) {
         requests.removeAll { $0.id == id }
         ownShoutouts.remove(id)
-        sortRequests()
+        updateQueue()
     }
 
     /// `own` tells whether the user has voted, if the vote is theirs.
@@ -140,29 +140,29 @@ import SkipFuse
         guard let index = requests.firstIndex(where: { $0.id == id }) else { return }
         requests[index].votes = votes
         if let own { requests[index].hasVoted = own }
-        sortRequests()
+        updateQueue()
     }
 
-    /// What the artist plays soon first, then the most votes, then the oldest.
-    private func sortRequests() {
-        requests.sort {
-            if ($0.status == .queued) != ($1.status == .queued) { return $0.status == .queued }
-            return $0.votes == $1.votes ? $0.createdAt < $1.createdAt : $0.votes > $1.votes
+    private func updateQueue() {
+        queue = QueueItem.items(of: requests, isOwn: isOwn).map { (item: $0, wants: $0.wants) }.sorted {
+            if ($0.item.status == .queued) != ($1.item.status == .queued) { return $0.item.status == .queued }
+            return $0.wants == $1.wants ? $0.item.requests[0].createdAt < $1.item.requests[0].createdAt : $0.wants > $1.wants
+        }.map(\.item)
+        var open: [String: QueueItem] = [:]
+        for item in queue where item.isOpen {
+            // Several people can ask for any song by an artist. The user needs their own request to withdraw it.
+            for key in item.keys where open[key] == nil || open[key]?.own.isEmpty == true && !item.own.isEmpty { open[key] = item }
         }
-        var open: [String: SongRequest] = [:]
-        for request in requests where request.isOpen {
-            let id = song(of: request).id
-            // Two people can ask for a song at the same moment. The user needs their own request to withdraw it.
-            if open[id] == nil || isOwn(request) { open[id] = request }
-        }
-        openRequests = open
+        openItems = open
         let own = requests.filter(isOwn).count
         if own != ownCount { ownCount = own }
     }
 
-    /// The song from the collection, with its cover, or else only what the request tells.
-    func song(of request: SongRequest) -> Song {
-        var song = catalog?.song(for: request.target) ?? Song(request.target)
+    /// The song from the collection, with its cover, or else only what the requests tell.
+    func song(of item: QueueItem) -> Song {
+        let request = item.lead
+        let known = catalog?.song(for: RequestTarget(kind: .song, id: request.songID, title: "")) ?? catalog?.song(for: request.target)
+        var song = known ?? Song(request.target)
         song.artwork = song.artwork ?? request.artwork
             ?? catalog?.artist(named: request.target.isArtist ? request.target.title : request.target.credit)?.artwork
         return song
@@ -170,11 +170,11 @@ import SkipFuse
 
     func isOwn(_ request: SongRequest) -> Bool { request.requesterPID == pid && !request.isFromArtist }
 
-    func request(for song: Song) -> SongRequest? { openRequests[song.id] }
+    func item(for song: Song) -> QueueItem? { openItems[song.version.map { "version:\($0.id)" } ?? song.id] }
 
     func state(of song: Song) -> SongState {
-        guard let request = request(for: song) else { return .available }
-        return isOwn(request) ? .requested : .wanted(votes: request.votes, hasVoted: request.hasVoted)
+        guard let item = item(for: song) else { return .available }
+        return item.own.isEmpty ? .wanted(count: item.wants, hasVoted: item.hasVoted) : .requested
     }
 
     /// The requests that the user can still send, or `nil` if there is no limit.
@@ -260,10 +260,13 @@ import SkipFuse
         }
     }
 
-    func withdraw(_ request: SongRequest) async -> Bool {
+    /// Takes back all requests of the user for the song.
+    func withdraw(_ item: QueueItem) async -> Bool {
         do {
-            _ = try await api.delete("requests/submissions/\(request.id)/")
-            remove(request.id)
+            for request in item.withdrawable {
+                _ = try await api.delete("requests/submissions/\(request.id)/")
+                remove(request.id)
+            }
             return true
         } catch {
             problem = ActionProblem(title: "Could not withdraw the request", reason: error.localizedDescription)

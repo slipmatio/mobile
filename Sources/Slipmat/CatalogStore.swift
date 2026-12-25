@@ -2,13 +2,13 @@ import Foundation
 import SkipFuse
 import SkipSQLPlus
 
-/// One version of a song in the collection of an artist.
+/// A file in the collection of an artist. Files with one `versionID` are the same version of a song.
 struct SongVersion: Sendable {
     let id: String
-    let title: String
-    let credit: String
+    let versionID: String
+    let name: String
     let seconds: Int?
-    /// Empty if Slipmat does not know which song it is.
+    let bpm: Int?
     let songID: String
     let songTitle: String
     let songCredit: String
@@ -68,7 +68,8 @@ final class CatalogStore: @unchecked Sendable {
         // on its own, which takes many seconds when Android does not have the file in memory.
         try db.exec(sql: "PRAGMA mmap_size = 268435456")
         try db.migrate(migrations: [
-            // The first tables had other URLs for the pictures, and a sync does not send songs that have not changed.
+            // The first tables lacked fields that the last ones have, and a sync does not send songs that have not changed.
+            { _ in },
             { _ in },
             { db in
                 for table in ["versions", "artists", "catalogs"] { try db.exec(sql: "DROP TABLE IF EXISTS \(table)") }
@@ -83,7 +84,7 @@ final class CatalogStore: @unchecked Sendable {
                 try db.exec(sql: """
                     CREATE TABLE versions (
                         artist_slug TEXT REFERENCES catalogs ON DELETE CASCADE, id TEXT, updated_at TEXT NOT NULL,
-                        title TEXT NOT NULL, credit TEXT NOT NULL, seconds INTEGER, song_id TEXT NOT NULL,
+                        version_id TEXT NOT NULL, name TEXT NOT NULL, seconds INTEGER, bpm INTEGER, song_id TEXT NOT NULL,
                         song_title TEXT NOT NULL, song_credit TEXT NOT NULL, artist_ids TEXT NOT NULL,
                         album TEXT NOT NULL, genres TEXT NOT NULL, thumbnail_url TEXT, image_url TEXT, hero_url TEXT,
                         color TEXT, song_thumbnail_url TEXT, song_image_url TEXT, song_hero_url TEXT, song_color TEXT,
@@ -113,7 +114,7 @@ final class CatalogStore: @unchecked Sendable {
     // MARK: Read
 
     /// The collection as it was at the last download, or `nil` if there was none.
-    func catalog(of artist: String, showsVersions: Bool) async throws -> (version: String, catalog: Catalog)? {
+    func catalog(of artist: String) async throws -> (version: String, catalog: Catalog)? {
         let start = Date.now
         let saved = try await use { db -> (version: String, versions: [SongVersion], artists: [CatalogArtist])? in
             let version = try db.selectAll(
@@ -126,33 +127,33 @@ final class CatalogStore: @unchecked Sendable {
         }
         guard let saved else { return nil }
         let read = Date.now
-        let catalog = await Self.build(saved.versions, saved.artists, showsVersions: showsVersions)
+        let catalog = await Self.build(saved.versions, saved.artists)
         Log.info("Collection of \(artist): \(catalog.songs.count) songs, read in \(Int(read.timeIntervalSince(start) * 1000)) ms, built in \(Int(-read.timeIntervalSinceNow * 1000)) ms")
         return (saved.version, catalog)
     }
 
-    @concurrent private static func build(
-        _ versions: [SongVersion], _ artists: [CatalogArtist], showsVersions: Bool
-    ) async -> Catalog {
-        Catalog(versions, artists: artists, showsVersions: showsVersions)
+    @concurrent private static func build(_ versions: [SongVersion], _ artists: [CatalogArtist]) async -> Catalog {
+        Catalog(versions, artists: artists)
     }
 
     private static func versions(of artist: String, _ db: SQLContext) throws -> [SongVersion] {
         try rows(
             """
-            SELECT id, title, credit, seconds, song_id, song_title, song_credit, artist_ids, album, genres,
+            SELECT id, version_id, name, seconds, bpm, song_id, song_title, song_credit, artist_ids, album, genres,
             thumbnail_url, image_url, hero_url, color, song_thumbnail_url, song_image_url, song_hero_url, song_color
             FROM versions WHERE artist_slug = ?
             """, artist, db
         ) { row in
             let seconds = Int(row.long(at: 3))
-            let picture = artwork(row, at: 10)
+            let bpm = Int(row.long(at: 4))
+            let picture = artwork(row, at: 11)
             return SongVersion(
-                id: row.text(at: 0)!, title: row.text(at: 1)!, credit: row.text(at: 2)!, seconds: seconds == 0 ? nil : seconds,
-                songID: row.text(at: 4)!, songTitle: row.text(at: 5)!, songCredit: row.text(at: 6)!,
-                artistIDs: list(row.text(at: 7)!), album: row.text(at: 8)!, genres: list(row.text(at: 9)!),
+                id: row.text(at: 0)!, versionID: row.text(at: 1)!, name: row.text(at: 2)!,
+                seconds: seconds == 0 ? nil : seconds, bpm: bpm == 0 ? nil : bpm,
+                songID: row.text(at: 5)!, songTitle: row.text(at: 6)!, songCredit: row.text(at: 7)!,
+                artistIDs: list(row.text(at: 8)!), album: row.text(at: 9)!, genres: list(row.text(at: 10)!),
                 // Slipmat leaves out a picture that is the same.
-                artwork: picture, songArtwork: artwork(row, at: 14) ?? picture)
+                artwork: picture, songArtwork: artwork(row, at: 15) ?? picture)
         }
     }
 
@@ -335,29 +336,29 @@ private struct CatalogTrackRow: CatalogRow {
     }
 
     struct Recording: Decodable {
+        let id: String
+        let name: String?
         let durationSeconds: Int?
         let album: String?
         let genres: [String]?
     }
 
     let id: String
-    let title: String
-    let combinedCredit: String
-    let durationSeconds: Int?
+    let bpm: Double?
     let updatedAt: String
-    let song: Pictured<Song>?
+    let song: Pictured<Song>
 
     static let table = "versions"
     static let path = "tracks/"
 
     var values: [SQLValue] {
-        let recording = song?.recording
+        let recording = song.recording
         return [
-            .text(id), .text(updatedAt), .text(title), .text(combinedCredit),
-            SQLValue(durationSeconds ?? recording?.durationSeconds), .text(song?.id ?? ""), .text(song?.title ?? ""),
-            .text(song?.credit ?? ""), CatalogStore.text(song?.artistIds), .text(recording?.album ?? ""),
-            CatalogStore.text(recording?.genres),
-        ] + CatalogStore.columns(recording?.artwork) + CatalogStore.columns(song?.artwork)
+            .text(id), .text(updatedAt), .text(recording.id), .text(recording.name ?? ""),
+            SQLValue(recording.durationSeconds), SQLValue(bpm.map { Int($0.rounded()) }), .text(song.id), .text(song.title),
+            .text(song.credit), CatalogStore.text(song.artistIds), .text(recording.album ?? ""),
+            CatalogStore.text(recording.genres),
+        ] + CatalogStore.columns(recording.artwork) + CatalogStore.columns(song.artwork)
     }
 }
 
