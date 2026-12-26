@@ -21,6 +21,8 @@ struct ChatSummary: Decodable {
     let flavor: String
     let isHidden: Bool?
     let notificationsMuted: Bool?
+    let mentionsOnly: Bool?
+    let liveNotifications: ChatAlerts.Mode?
     let artist: Artist?
     let dmOtherUser: Person?
     let lastMessage: ChatMessage?
@@ -79,6 +81,36 @@ struct DraftPhoto: Identifiable {
     var photo: ChatMessage.Photo?
 }
 
+struct ChatAlerts: Codable, Equatable {
+    enum Mode: String, Codable, CaseIterable {
+        case all, mentions, muted
+
+        var title: String {
+            switch self {
+            case .all: "All messages"
+            case .mentions: "Mentions only"
+            case .muted: "Muted"
+            }
+        }
+    }
+
+    var isMuted = false
+    var mentionsOnly = false
+    var liveOverride: Mode?
+
+    var regular: Mode {
+        get { isMuted ? .muted : unmuted }
+        set {
+            isMuted = newValue == .muted
+            if !isMuted { mentionsOnly = newValue == .mentions }
+            if isMuted, liveOverride != .muted { liveOverride = nil }
+        }
+    }
+
+    var unmuted: Mode { mentionsOnly ? .mentions : .all }
+    var live: Mode { liveOverride ?? (isMuted ? .muted : .mentions) }
+}
+
 /// One chat: a channel, or the direct messages with one person.
 @MainActor @Observable final class Chat: Identifiable {
     let slug: String
@@ -88,7 +120,9 @@ struct DraftPhoto: Identifiable {
     private(set) var photoURL: URL? { didSet { save() } }
     /// The artist whose channel this is, or whose event. The chat of an artist's crew has none.
     private(set) var artist: ChatArtist? { didSet { save() } }
-    var isMuted = false { didSet { save() } }
+    var alerts = ChatAlerts() { didSet { save() } }
+    var isMuted: Bool { alerts.isMuted }
+    var savingAlerts = false
     /// The messages for the live page, which shows event notices too.
     private(set) var allMessages: [ChatMessage] = [] {
         didSet {
@@ -185,7 +219,7 @@ struct DraftPhoto: Identifiable {
         _name = record.name
         _photoURL = record.photoURL
         _artist = record.artist
-        _isMuted = record.isMuted
+        _alerts = record.alerts
         _allMessages = messages
         _messages = messages.filter { !$0.isEventNotice }
         _readState = record.readState
@@ -200,7 +234,7 @@ struct DraftPhoto: Identifiable {
 
     private func save() {
         let record = ChatRecord(
-            slug: slug, personPID: personPID, name: name, photoURL: photoURL, artist: artist, isMuted: isMuted,
+            slug: slug, personPID: personPID, name: name, photoURL: photoURL, artist: artist, alerts: alerts,
             draft: draft, draftAudio: draftAudio, hasHistory: hasHistory, gapID: gapID, readState: readState)
         guard record != saved else { return }
         saved = record
@@ -212,7 +246,9 @@ struct DraftPhoto: Identifiable {
         photoURL = (summary.dmOtherUser?.photoUrl ?? summary.artist?.photoUrl).flatMap { URL(string: $0) }
         artist = ["artist", "event"].contains(summary.flavor)
             ? summary.artist.map { ChatArtist(slug: $0.slug, name: $0.name) } : nil
-        isMuted = summary.notificationsMuted ?? false
+        alerts = ChatAlerts(
+            isMuted: summary.notificationsMuted ?? false, mentionsOnly: summary.mentionsOnly ?? false,
+            liveOverride: summary.liveNotifications)
         self.readState = readState
         if let last = summary.lastMessage {
             if hasHistory, gapID == nil, !allMessages.contains(where: { $0.id == last.id && $0.delivery == nil }) {

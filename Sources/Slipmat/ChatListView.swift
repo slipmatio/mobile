@@ -318,11 +318,10 @@ struct ChatRow: View {
     @ViewBuilder private var status: some View {
         HStack(spacing: 6) {
             if chat.mentionCount > 0 {
-                badge("@", color: Theme.accent)
+                badge("@", color: chat.isMuted ? Theme.quietBadge : Theme.accent)
             }
             if chat.unreadCount > 0 {
-                // Channels count in grey, because only their mentions alert the user.
-                badge("\(chat.unreadCount)", color: chat.isDirect && !chat.isMuted ? Theme.accent : Theme.quietBadge)
+                badge("\(chat.unreadCount)", color: chat.alerts.regular == .all ? Theme.accent : Theme.quietBadge)
             } else if chats.pinnedSlugs.contains(chat.slug) {
                 Symbol("pin.fill", size: 13)
                     .foregroundStyle(Theme.muted)

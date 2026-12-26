@@ -339,13 +339,26 @@ import SwiftUI
         }
     }
 
-    /// Shows the change at once, and takes it back if the server refuses it.
     func toggleMute(_ chat: Chat) async throws {
-        chat.isMuted.toggle()
+        try await setAlerts(chat.isMuted ? chat.alerts.unmuted : .muted, in: chat)
+    }
+
+    func setAlerts(_ mode: ChatAlerts.Mode, in chat: Chat, live: Bool = false) async throws {
+        let previous = chat.alerts
+        guard !chat.savingAlerts, mode != (live ? previous.live : previous.regular) else { return }
+        chat.savingAlerts = true
+        defer { chat.savingAlerts = false }
+        let path = "chat/channels/\(chat.slug)/membership/"
         do {
-            _ = try await api.patch("chat/channels/\(chat.slug)/membership/", ["notificationsMuted": chat.isMuted])
+            if live {
+                chat.alerts.liveOverride = mode
+                _ = try await api.patch(path, ["liveNotifications": mode.rawValue])
+            } else {
+                chat.alerts.regular = mode
+                _ = try await api.patch(path, ["notificationsMuted": chat.isMuted, "mentionsOnly": chat.alerts.mentionsOnly])
+            }
         } catch {
-            chat.isMuted.toggle()
+            chat.alerts = previous
             throw error
         }
     }
@@ -541,7 +554,10 @@ import SwiftUI
             let update: Update = try API.decode(value.json)
             if let chat { try await apply(update.position, to: chat) }
         case "chat.mute_update":
-            chat?.isMuted = value["notificationsMuted"]?.boolValue ?? false
+            chat?.alerts = ChatAlerts(
+                isMuted: value["notificationsMuted"]?.boolValue ?? false,
+                mentionsOnly: value["mentionsOnly"]?.boolValue ?? false,
+                liveOverride: value["liveNotifications"]?.stringValue.flatMap(ChatAlerts.Mode.init(rawValue:)))
         case "chat.pinned_channels_update":
             pinnedSlugs = value["channelSlugs"]?.strings ?? []
         case "presence.list":

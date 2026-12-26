@@ -32,7 +32,11 @@ struct ChannelInfoView: View {
     }
 
     @ViewBuilder private var actions: some View {
-        MuteButton(chat: chat, problem: $problem)
+        ChatAlertMenu(chat: chat, problem: $problem) { mode in
+            ActionTile(
+                title: mode == .mentions ? "Mentions" : mode == .muted ? "Muted" : "Alerts",
+                symbol: mode == .muted ? "bell.slash.fill" : "bell.fill")
+        }
         PinButton(chat: chat, problem: $problem)
         ShareLink(item: link) {
             ActionTile(title: "Share", symbol: "square.and.arrow.up")
@@ -115,6 +119,38 @@ struct ChannelInfoView: View {
             defer { isLeaving = false }
             try await chats.leave(chat)
         }
+    }
+}
+
+struct ChatAlertMenu<Label: View>: View {
+    @Environment(ChatSession.self) private var chats
+    let chat: Chat
+    var live = false
+    @Binding var problem: ActionProblem?
+    @ViewBuilder let label: (ChatAlerts.Mode) -> Label
+
+    var body: some View {
+        let current = live ? chat.alerts.live : chat.alerts.regular
+        Menu {
+            ForEach(ChatAlerts.Mode.allCases, id: \.self) { mode in
+                Button {
+                    $problem.attempt { try await chats.setAlerts(mode, in: chat, live: live) }
+                } label: {
+                    if mode == current {
+                        SymbolLabel(mode.title, symbol: "checkmark")
+                    } else {
+                        Text(mode.title)
+                    }
+                }
+            }
+        } label: {
+            label(current)
+        }
+        #if os(Android)
+        .composeModifier { MenuStyleModifier(hex: Theme.panelHex) }
+        #endif
+        .disabled(chat.savingAlerts)
+        .accessibilityLabel(Text("Chat alerts: \(current.title)"))
     }
 }
 

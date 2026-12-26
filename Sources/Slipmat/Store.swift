@@ -8,7 +8,7 @@ struct ChatRecord: Equatable {
     var name = ""
     var photoURL: URL?
     var artist: ChatArtist?
-    var isMuted = false
+    var alerts = ChatAlerts()
     var draft = ""
     var draftAudio: ChatMessage.Audio?
     var hasHistory = false
@@ -136,6 +136,13 @@ final class Store: @unchecked Sendable {
                     WHERE style = 'music' AND image IS NOT NULL
                     """)
             },
+            { db in
+                try db.exec(sql: "ALTER TABLE chats ADD COLUMN alerts TEXT")
+                try db.exec(
+                    sql: "UPDATE chats SET alerts = ? WHERE is_muted = 1",
+                    parameters: [try SQLValue(json: ChatAlerts(isMuted: true))])
+                try db.exec(sql: "ALTER TABLE chats DROP COLUMN is_muted")
+            },
         ])
         return db
     }
@@ -245,14 +252,14 @@ extension Store {
             let state = chat.readState
             try db.exec(
                 sql: """
-                    UPDATE chats SET name = ?, photo_url = ?, artist_slug = ?, artist_name = ?, is_muted = ?, draft = ?,
+                    UPDATE chats SET name = ?, photo_url = ?, artist_slug = ?, artist_name = ?, alerts = ?, draft = ?,
                     has_history = ?, gap_id = ?, membership_id = ?, read_at = ?, unread_count = ?, mention_count = ?,
                     first_unread_id = ?, draft_audio = ?
                     WHERE slug = ?
                     """,
                 parameters: [
                     .text(chat.name), SQLValue(chat.photoURL?.absoluteString), SQLValue(chat.artist?.slug),
-                    SQLValue(chat.artist?.name), .long(chat.isMuted ? 1 : 0), .text(chat.draft),
+                    SQLValue(chat.artist?.name), try SQLValue(json: chat.alerts), .text(chat.draft),
                     .long(chat.hasHistory ? 1 : 0), SQLValue(chat.gapID),
                     SQLValue(state?.membershipId), SQLValue(state?.readAt.timeIntervalSinceReferenceDate),
                     SQLValue(state?.unreadCount), SQLValue(state?.mentionCount), SQLValue(state?.firstUnreadId),
@@ -301,7 +308,7 @@ extension Store {
                     ChatMessage.Photo(width: row[2].int, height: row[3].int, file: row[1].textValue))
             }
             let chats = try db.selectAll(sql: """
-                SELECT slug, person_pid, name, photo_url, is_muted, draft, has_history, gap_id,
+                SELECT slug, person_pid, name, photo_url, alerts, draft, has_history, gap_id,
                 membership_id, read_at, unread_count, mention_count, first_unread_id, artist_slug, artist_name, draft_audio
                 FROM chats
                 """).map { row in
@@ -314,8 +321,8 @@ extension Store {
                     let artist = row[13].textValue.map { ChatArtist(slug: $0, name: row[14].textValue!) }
                     let chat = ChatRecord(
                         slug: slug, personPID: row[1].textValue, name: row[2].textValue!, photoURL: row[3].url,
-                        artist: artist, isMuted: row[4].int == 1, draft: row[5].textValue!, draftAudio: row[15].json(),
-                        hasHistory: row[6].int == 1, gapID: row[7].textValue, readState: state)
+                        artist: artist, alerts: row[4].json() ?? ChatAlerts(), draft: row[5].textValue!,
+                        draftAudio: row[15].json(), hasHistory: row[6].int == 1, gapID: row[7].textValue, readState: state)
                     return (chat, messages[slug] ?? [], draftPhotos: draftPhotos[slug] ?? [])
                 }
             let sent = messages.values.joined().flatMap { [$0.photo?.file, $0.audio?.file] }

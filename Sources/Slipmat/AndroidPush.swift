@@ -99,6 +99,7 @@ final class AndroidPush {
         let high = NotificationManager.IMPORTANCE_HIGH
         manager.createNotificationChannel(NotificationChannel("direct_messages", "Direct messages", high))
         manager.createNotificationChannel(NotificationChannel("mentions", "Mentions", high))
+        manager.createNotificationChannel(NotificationChannel("channel_messages", "Channel messages", high))
         manager.createNotificationChannel(NotificationChannel("events", "Events", high))
         manager.createNotificationChannel(
             NotificationChannel("slipmat", "Slipmat", NotificationManager.IMPORTANCE_DEFAULT))
@@ -127,6 +128,7 @@ final class AndroidPush {
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(tap)
+            .setSilent(data["silent"] != nil)
             .setAutoCancel(true)
         if let timestamp = data["timestamp"]?.toLong() {
             let person = Person.Builder().setName(title).setIcon(photo).build()

@@ -187,7 +187,8 @@ final class PushDelegate: NSObject, UNUserNotificationCenterDelegate, Sendable {
     ) {
         let slug = (notification.request.content.userInfo["tag"] as? String).flatMap(Push.chatSlug)
         let isOpen = MainActor.assumeIsolated { slug != nil && slug == Push.shared.openChatSlug }
-        present(isOpen ? [] : [.banner, .list, .sound])
+        if isOpen { return present([]) }
+        present(notification.request.content.interruptionLevel == .passive ? [.list] : [.banner, .list, .sound])
     }
 
     func userNotificationCenter(

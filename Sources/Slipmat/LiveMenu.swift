@@ -5,7 +5,8 @@ struct LiveMenu: View {
     @Environment(LiveStore.self) private var live
     let open: (ChatScreen) -> Void
     /// Of the sheet, with its bar.
-    static let height: CGFloat = 270
+    static let height: CGFloat = 328
+    @State private var problem: ActionProblem?
 
     var body: some View {
         ScrollView {
@@ -22,6 +23,13 @@ struct LiveMenu: View {
                     row("Artist", symbol: "music.note", note: live.event?.artist.name)
                 }
                 line
+                if let chat = live.chat {
+                    ChatAlertMenu(chat: chat, live: true, problem: $problem) { mode in
+                        row("Chat alerts", symbol: mode == .muted ? "bell.slash.fill" : "bell.fill",
+                            note: mode.title, opensScreen: false)
+                    }
+                    line
+                }
                 ShareLink(item: live.page) {
                     row("Share", symbol: "square.and.arrow.up", opensScreen: false)
                 }
@@ -32,6 +40,7 @@ struct LiveMenu: View {
             .padding(16)
         }
         .themedScreen()
+        .problemAlert($problem)
         .navigationTitle(live.event?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
     }
