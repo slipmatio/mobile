@@ -43,7 +43,7 @@ struct MessageBubble: View {
                         MessageCards(
                             message: message, chat: chat, links: linkCards, isOwn: row.isOwn, width: mediaWidth,
                             stamp: hasReactions ? nil : stamp, isBelowText: hasName || !runs.isEmpty,
-                            hasSmallCovers: linkCards.count > 1, showsPlayer: true, openProfile: openProfile,
+                            showsPlayer: true, openProfile: openProfile,
                             openPost: openPost)
                             .padding(.top, hasName && photo == nil && runs.isEmpty && startsWithPicture ? 7 : 0)
                     }
@@ -306,8 +306,6 @@ struct Stamp: View {
         .lineLimit(1)
         .fixedSize()
     }
-
-    func colored(_ color: Color) -> Stamp { Stamp(message: message, color: color) }
 
     static func time(of message: ChatMessage) -> String {
         message.createdAt.formatted(date: .omitted, time: .shortened)

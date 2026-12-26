@@ -143,6 +143,8 @@ final class Store: @unchecked Sendable {
                     parameters: [try SQLValue(json: ChatAlerts(isMuted: true))])
                 try db.exec(sql: "ALTER TABLE chats DROP COLUMN is_muted")
             },
+            { db in try db.exec(sql: "ALTER TABLE account ADD COLUMN settings TEXT") },
+            { db in try db.exec(sql: "ALTER TABLE cards ADD COLUMN duration_seconds INTEGER") },
         ])
         return db
     }
@@ -182,9 +184,10 @@ extension Store {
                 Account.Membership(
                     artistSlug: $0[0].textValue!, postAsArtist: $0[1].int == 1, manageEvents: $0[2].int == 1)
             }
-            return try db.selectAll(sql: "SELECT pid, username, photo_url FROM account").first.map {
+            return try db.selectAll(sql: "SELECT pid, username, photo_url, settings FROM account").first.map {
                 Account(
-                    pid: $0[0].textValue!, username: $0[1].textValue!, photoUrl: $0[2].textValue, memberships: memberships)
+                    pid: $0[0].textValue!, username: $0[1].textValue!, photoUrl: $0[2].textValue,
+                    memberships: memberships, meta: $0[3].json())
             }
         } ?? nil
     }
@@ -196,14 +199,17 @@ extension Store {
     /// Never adds the account, because a late change must not bring it back after the user signs out.
     func update(_ account: Account) {
         write { db in
-            guard try !db.selectAll(sql: "SELECT pid FROM account").isEmpty else { return }
+            guard try !db.selectAll(sql: "SELECT pid FROM account WHERE pid = ?", parameters: [.text(account.pid)]).isEmpty
+            else { return }
             try Self.replaceAccount(with: account, db)
         }
     }
 
     private static func replaceAccount(with account: Account, _ db: SQLContext) throws {
         for table in ["account", "memberships"] { try db.exec(sql: "DELETE FROM \(table)") }
-        try db.insert("account", [.text(account.pid), .text(account.username), SQLValue(account.photoUrl)])
+        try db.insert("account", [
+            .text(account.pid), .text(account.username), SQLValue(account.photoUrl), try SQLValue(json: account.meta),
+        ])
         for membership in account.memberships {
             try db.insert("memberships", [
                 .text(membership.artistSlug), .long(membership.postAsArtist ? 1 : 0),
@@ -376,7 +382,7 @@ extension Store {
             try db.insert("cards", [
                 id, SQLValue(number), .text(card.style.rawValue), .text(card.title), .text(card.detail),
                 SQLValue(card.site), SQLValue(card.image?.absoluteString), SQLValue(card.url?.absoluteString),
-                .text(card.note), try SQLValue(json: card.artwork),
+                .text(card.note), try SQLValue(json: card.artwork), SQLValue(card.durationSeconds),
             ])
             for (position, link) in card.links.enumerated() {
                 try db.insert("card_links", [
@@ -407,13 +413,13 @@ extension Store {
         }
         var cards: [String: [LinkCard]] = [:]
         for row in try db.selectAll(sql: """
-            SELECT message_id, style, title, detail, site, image, url, note, artwork
+            SELECT message_id, style, title, detail, site, image, url, note, artwork, duration_seconds
             FROM cards ORDER BY message_id, position
             """) {
             cards[row[0].textValue!, default: []].append(LinkCard(
                 style: LinkCard.Style(rawValue: row[1].textValue!)!, title: row[2].textValue!, detail: row[3].textValue!,
-                note: row[7].textValue!, site: row[4].textValue, artwork: row[8].json(), image: row[5].url,
-                url: row[6].url))
+                note: row[7].textValue!, durationSeconds: row[9].int, site: row[4].textValue, artwork: row[8].json(),
+                image: row[5].url, url: row[6].url))
         }
         for row in try db.selectAll(sql: """
             SELECT message_id, card, service, kind, url FROM card_links ORDER BY message_id, card, position

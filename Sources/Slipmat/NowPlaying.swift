@@ -13,6 +13,7 @@ struct NowPlaying: Decodable, Identifiable, Equatable {
         /// The only field that is always there: the artist can also type a track by hand.
         let title: String
         let artistNames: [String]
+        let durationSeconds: Int?
         let links: [ServiceLink]?
         let release: Release?
         let artwork: Artwork?
@@ -28,13 +29,14 @@ struct NowPlaying: Decodable, Identifiable, Equatable {
 
 extension NowPlaying.Track: Decodable {
     private enum CodingKeys: CodingKey {
-        case title, artistNames, links, release
+        case title, artistNames, durationSeconds, links, release
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         title = try values.decode(String.self, forKey: .title)
         artistNames = try values.decode([String].self, forKey: .artistNames)
+        durationSeconds = try values.decodeIfPresent(Int.self, forKey: .durationSeconds)
         links = try values.decodeIfPresent([ServiceLink].self, forKey: .links)
         release = try values.decodeIfPresent(Release.self, forKey: .release)
         artwork = try Artwork(from: decoder).ifAny
@@ -46,12 +48,10 @@ extension NowPlaying.Track {
     var artists: String? { artistNames.isEmpty ? nil : artistNames.joined(separator: ", ") }
 
     var card: LinkCard {
-        // A single has the name of its song.
-        let album = release?.title == title ? nil : release?.title
-        return LinkCard(
+        LinkCard(
             style: .music, title: title, detail: artists ?? "",
-            note: [album, release?.releaseYear.map { String($0) }].compactMap { $0 }.joined(separator: " · "),
-            artwork: artwork, links: links ?? [])
+            note: LinkCard.trackNote(title: title, album: release?.title, year: release?.releaseYear),
+            durationSeconds: durationSeconds, artwork: artwork, links: links ?? [])
     }
 }
 

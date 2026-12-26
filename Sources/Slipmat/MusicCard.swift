@@ -1,196 +1,181 @@
 import SwiftUI
 
-/// A song, a release or an artist, with a button for each service that has it.
+extension LinkCard {
+    @MainActor func musicActions(
+        preferred: MusicService?, showTitle: Bool = false, openURL: OpenURLAction
+    ) -> [MessageAction] {
+        // In the order of the buttons on the card.
+        let players = MusicService.allCases.flatMap { service in links.filter { $0.player == service } }
+        return (players + links.filter { $0.player == nil }).compactMap { link in
+            guard let url = URL(web: link.url), link.player == nil || link.player != preferred else { return nil }
+            let label = showTitle ? "\(title) · \(link.name)" : "Open in \(link.name)"
+            return MessageAction(title: label, symbol: "link", service: link.player) { openURL(url) }
+        }
+    }
+}
+
 struct MusicCard: View {
+    private typealias Player = (service: MusicService, url: URL)
+
     @Environment(\.openURL) private var openURL
-    /// The service that the user chose last. The cover opens it, so that one tap is enough from then on.
-    @AppStorage("musicService") private var favorite = ""
+    @Environment(ChatSession.self) private var chats
+    @State private var choice: Player?
+    @State private var problem: ActionProblem?
     let card: LinkCard
     let width: CGFloat
-    /// A message with many songs shows small covers.
-    let isCompact: Bool
-    let stamp: Stamp?
+    var isCompact = false
 
-    private static let margin: CGFloat = 12
+    private static let margin: CGFloat = 14
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button(action: openMain) {
-                if isCompact {
-                    HStack(spacing: 12) {
-                        cover(side: 64)
-                        texts
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 12) {
-                        cover(side: width - 2 * Self.margin)
-                        texts
-                    }
+        let players = players
+        let preferred = players.first { $0.service == chats.account.musicService }
+        let showChoices = preferred == nil && !players.isEmpty
+        VStack(spacing: 0) {
+            Button {
+                if let player = preferred ?? players.first(where: { $0.url.site == card.url?.site }) {
+                    choose(player)
+                } else if let url = card.url {
+                    openURL(url)
+                } else if let player = players.first {
+                    choose(player)
+                } else if let url = URL(web: card.links.first?.url) {
+                    openURL(url)
                 }
+            } label: {
+                VStack(alignment: .leading, spacing: 12) {
+                    if isCompact {
+                        HStack(spacing: 14) {
+                            cover(side: 84)
+                            credits
+                        }
+                    } else {
+                        cover(side: width - 2 * Self.margin)
+                        credits
+                    }
+                    if !card.note.isEmpty || card.durationSeconds?.length != nil { metadata }
+                }
+                .padding(Self.margin)
+                .frame(width: width)
             }
             .buttonStyle(PressableButtonStyle())
             #if !os(Android)
             .accessibilityElement(children: .combine)
             #endif
-            if !players.isEmpty || !otherLinks.isEmpty { buttons }
+            if showChoices {
+                Color.white.opacity(0.12).frame(height: 1).padding(.horizontal, Self.margin)
+                choices(players)
+            }
         }
-        .padding(Self.margin)
         .frame(width: width)
-        .background { backdrop }
+        .background {
+            ZStack {
+                Theme.coverColor(card.artwork, key: card.title)
+                LinearGradient(
+                    colors: [Theme.background.opacity(0.62), Theme.background.opacity(0.88)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+        }
         .clipped()
+        .alert("Use \(choice?.service.name ?? "") for music links?", isPresented: asksToSave, presenting: choice) { player in
+            Button("Always") {
+                $problem.attempt(orSay: "Could not save your music service") {
+                    try await chats.setMusicService(player.service)
+                }
+                openURL(player.url)
+            }
+            Button("Just Once") { openURL(player.url) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You can change your preference in You → Music.")
+        }
+        .problemAlert($problem)
     }
 
-    // MARK: Links
-
-    private var players: [(service: MusicService, url: URL)] {
+    private var players: [Player] {
         MusicService.allCases.compactMap { service in
             card.links.first { $0.player == service }.flatMap { URL(web: $0.url) }.map { (service, $0) }
         }
     }
 
-    private var otherLinks: [ServiceLink] { card.links.filter { $0.player == nil && URL(web: $0.url) != nil } }
-
-    /// The service that the cover opens: the favorite of the user, or else the one that the sender used.
-    private var main: MusicService? {
-        let sent = players.first { $0.url.site == card.url?.site }?.service
-        return players.first { $0.service.rawValue == favorite }?.service ?? sent
-            ?? (card.url == nil ? players.first?.service : nil)
+    private var asksToSave: Binding<Bool> {
+        Binding(get: { choice != nil }, set: { if !$0 { choice = nil } })
     }
 
-    private func openMain() {
-        guard let url = players.first(where: { $0.service == main })?.url ?? card.url ?? URL(web: otherLinks.first?.url)
-        else { return }
-        openURL(url)
-    }
-
-    private func choose(_ player: (service: MusicService, url: URL)) {
-        favorite = player.service.rawValue
-        openURL(player.url)
-    }
-
-    /// The first services, and always the main one.
-    private func shownPlayers(_ limit: Int) -> [(service: MusicService, url: URL)] {
-        var shown = Array(players.prefix(limit))
-        if let player = players.first(where: { $0.service == main }), !shown.contains(where: { $0.service == main }) {
-            shown[shown.count - 1] = player
+    private func choose(_ player: Player) {
+        if chats.account.musicService == nil && chats.account.meta != nil && !chats.isSavingMusicService {
+            choice = player
+        } else {
+            openURL(player.url)
         }
-        return shown
     }
-
-    // MARK: Cover and texts
 
     private func cover(side: CGFloat) -> some View {
-        let radius: CGFloat = isCompact ? 8 : 10
+        let radius: CGFloat = isCompact ? 9 : 11
         return SongCover(
-            artwork: card.artwork, key: card.title, size: isCompact ? .row : .hero, side: side, radius: radius
+            artwork: card.artwork, key: card.title, size: isCompact ? .card : .hero, side: side, radius: radius
         )
+        .allowsHitTesting(false)
         // On a plain shape, because Android draws a view again as its shadow.
         .background {
             RoundedRectangle(cornerRadius: radius)
                 .fill(Color.black)
-                .shadow(color: .black.opacity(0.35), radius: isCompact ? 5 : 12, y: isCompact ? 2 : 6)
+                .shadow(color: .black.opacity(0.25), radius: 5, y: 3)
         }
     }
 
-    private var texts: some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private var credits: some View {
+        VStack(alignment: .leading, spacing: 5) {
             Text(card.title)
-                .font(.system(size: isCompact ? 16 : 19, weight: .bold))
+                .font(.system(size: isCompact ? 17.5 : 22, weight: .bold))
                 .foregroundStyle(.white)
-                .lineLimit(2)
+                .lineLimit(4)
+                .fixedSize(horizontal: false, vertical: true)
             if !card.detail.isEmpty {
                 Text(card.detail)
-                    .font(.system(size: isCompact ? 14 : 16, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.82))
-                    .lineLimit(isCompact ? 1 : 2)
-            }
-            if !card.note.isEmpty || stamp != nil {
-                CardFooter(text: card.note, color: .white.opacity(0.62), stamp: stamp)
-                    .padding(.top, 1)
+                    .font(.system(size: isCompact ? 14.5 : 16, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.77))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var backdrop: some View {
-        ZStack {
-            Theme.coverColor(card.artwork, key: card.title)
-            // Not black, because a card with a dark cover must stand out from the background of the chat.
-            LinearGradient(
-                colors: [Theme.bubble.opacity(0.4), Theme.bubble.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+    private var metadata: some View {
+        HStack(spacing: 8) {
+            Text(card.note)
+                .foregroundStyle(.white.opacity(0.67))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let length = card.durationSeconds?.length {
+                HStack(spacing: 5) {
+                    Symbol("waveform", size: 12).accessibilityHidden(true)
+                    Text(length)
+                }
+                .fixedSize()
+                .foregroundStyle(.white.opacity(0.86))
+            }
         }
+        .font(.system(size: 13, weight: .medium))
+        .lineLimit(1)
     }
 
-    // MARK: Buttons
-
-    private var buttons: some View {
-        let limit = otherLinks.isEmpty && players.count <= 4 ? 4 : 3
-        let shown = shownPlayers(limit)
-        let hidden = players.filter { player in !shown.contains { $0.service == player.service } }
-        let hasMenu = !hidden.isEmpty || !otherLinks.isEmpty
-        let count = CGFloat(shown.count + (hasMenu ? 1 : 0))
-        let spacing: CGFloat = 6
-        // With flexible widths, the first button sometimes takes the whole row on Android.
-        let tileWidth = (width - 2 * Self.margin - spacing * (count - 1)) / count
-        return HStack(spacing: spacing) {
-            ForEach(shown, id: \.service) { player in
+    private func choices(_ players: [Player]) -> some View {
+        let side = (width - 2 * Self.margin) / CGFloat(players.count)
+        return HStack(spacing: 0) {
+            ForEach(players, id: \.service) { player in
                 Button {
                     choose(player)
                 } label: {
-                    tile(player.service, width: tileWidth) {
-                        player.service.logo(size: 24)
-                            .foregroundStyle(player.service == main ? player.service.color : .white)
-                    }
+                    player.service.logo(size: 23)
+                        .foregroundStyle(.white.opacity(0.94))
+                        .frame(width: side, height: 48)
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel(Text("Open in \(player.service.name)"))
             }
-            if hasMenu {
-                Menu {
-                    ForEach(hidden, id: \.service) { player in
-                        Button(player.service.name) { choose(player) }
-                    }
-                    ForEach(otherLinks, id: \.self) { link in
-                        if let url = URL(web: link.url) { Button(link.name) { openURL(url) } }
-                    }
-                } label: {
-                    tile(nil, width: tileWidth) {
-                        Symbol("ellipsis", size: 20)
-                            .foregroundStyle(.white)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
         }
-    }
-
-    /// The button of a service, or of the menu with the other links.
-    private func tile(_ service: MusicService?, width: CGFloat, @ViewBuilder logo: () -> some View) -> some View {
-        let isMain = service != nil && service == main
-        let isWide = service != nil && card.links.count == 1
-        let menuName = players.isEmpty ? "Links" : "More"
-        let text = Text(isWide ? "Listen on \(service?.name ?? "")" : service?.shortName ?? menuName)
-            .font(.system(size: isWide ? 15 : 11, weight: .semibold))
-            .foregroundStyle(isMain ? .black : .white)
-            .lineLimit(1)
-        return Group {
-            if isWide {
-                HStack(spacing: 8) {
-                    logo()
-                    text
-                }
-            } else {
-                VStack(spacing: 5) {
-                    logo()
-                        .frame(height: 24)
-                    text
-                }
-            }
-        }
-        .frame(width: width, height: isWide ? 48 : 58)
-        .background(Color.white.opacity(isMain ? 1 : 0.16))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }
 

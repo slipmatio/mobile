@@ -66,6 +66,7 @@ struct SettingsView: View {
             ForEach(isOff ? [] : ["System"], id: \.self) { _ in
                 Section { systemSettings.settingsCard() }
             }
+            music
             chat
             website
             about
@@ -183,6 +184,59 @@ struct SettingsView: View {
     private func openSystemSettings() {
         guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
         Task { _ = await UIApplication.shared.open(url) }
+    }
+
+    private var music: some View {
+        Section {
+            Menu {
+                musicOption(nil)
+                ForEach(MusicService.allCases, id: \.self) { service in
+                    musicOption(service)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text("Open links in")
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if chats.isSavingMusicService {
+                        ProgressView()
+                    } else if let service = account.musicService {
+                        service.logo(size: 16)
+                            .foregroundStyle(service.color)
+                            .frame(width: 26, height: 26)
+                            .background(.white)
+                            .clipShape(Circle())
+                    }
+                    Text(account.musicService?.name ?? "Ask each time")
+                    Symbol("chevron.down", size: 12)
+                }
+                .foregroundStyle(Theme.muted)
+                #if !os(Android)
+                .contentShape(Rectangle())
+                #endif
+            }
+            .buttonStyle(.plain)
+            #if os(Android)
+            .composeModifier { MenuStyleModifier(hex: Theme.panelHex) }
+            #endif
+            .disabled(chats.isSavingMusicService || account.meta == nil)
+            .settingsCard()
+        } header: {
+            title("Music")
+        }
+    }
+
+    private func musicOption(_ service: MusicService?) -> some View {
+        let name = service?.name ?? "Ask each time"
+        return Button {
+            $problem.attempt { try await chats.setMusicService(service) }
+        } label: {
+            if service == account.musicService {
+                SymbolLabel(name, symbol: "checkmark")
+            } else {
+                Text(name)
+            }
+        }
     }
 
     private var chat: some View {

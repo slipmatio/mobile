@@ -35,6 +35,7 @@ struct SongPreview: Decodable {
     let artists: [String]?
     let albumTitle: String?
     let releaseYear: Int?
+    let durationSeconds: Int?
     let links: [ServiceLink]?
 }
 
@@ -77,6 +78,7 @@ struct LinkCard: Equatable {
     var detail = ""
     /// Less important than `detail`, such as the album and the year of a song.
     var note = ""
+    var durationSeconds: Int?
     var site: String?
     /// Only of music.
     var artwork: Artwork?
@@ -84,6 +86,11 @@ struct LinkCard: Equatable {
     var image: URL?
     var url: URL?
     var links: [ServiceLink] = []
+
+    static func trackNote(title: String, album: String?, year: Int?) -> String {
+        [album == title ? nil : album, year.map(String.init)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
     /// The card in one line.
     var caption: String { style == .music && !detail.isEmpty ? "\(title) – \(detail)" : title }
@@ -163,24 +170,23 @@ struct LinkPreviews: Decodable {
     var cards: [LinkCard] {
         var cards: [LinkCard] = []
         for song in songPreviews ?? [] {
-            // A single has the name of its song.
-            let album = song.albumTitle == song.title ? nil : song.albumTitle
             cards.append(LinkCard(
                 style: .music, title: song.title, detail: Self.list(song.artists),
-                note: Self.facts(album, song.releaseYear.map { String($0) }), artwork: song.artwork,
-                url: URL(web: song.queryUrl), links: song.links ?? []))
+                note: LinkCard.trackNote(title: song.title, album: song.albumTitle, year: song.releaseYear),
+                durationSeconds: song.durationSeconds, artwork: song.artwork, url: URL(web: song.queryUrl),
+                links: song.links ?? []))
         }
         for release in releasePreviews ?? [] {
             cards.append(LinkCard(
                 style: .music, title: release.title, detail: Self.list(release.artistNames),
-                note: Self.facts(release.releaseYear.map { String($0) }), artwork: release.artwork,
+                note: release.releaseYear.map(String.init) ?? "", artwork: release.artwork,
                 links: release.links ?? []))
         }
         for artist in artistPreviews ?? [] {
             let country = artist.country.flatMap { Locale.current.localizedString(forRegionCode: $0) }
             cards.append(LinkCard(
                 style: .music, title: artist.name, detail: Self.list(artist.genres.map { Array($0.prefix(3)) }),
-                note: Self.facts(country), artwork: artist.artwork, url: URL(web: artist.slipmatUrl),
+                note: country ?? "", artwork: artist.artwork, url: URL(web: artist.slipmatUrl),
                 links: artist.links ?? []))
         }
         for member in communityPreviews ?? [] {
@@ -202,10 +208,6 @@ struct LinkPreviews: Decodable {
     }
 
     private static func list(_ names: [String]?) -> String { (names ?? []).joined(separator: ", ") }
-
-    private static func facts(_ facts: String?...) -> String {
-        facts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
 }
 
 extension URL {

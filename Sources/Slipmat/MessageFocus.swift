@@ -71,10 +71,11 @@ import SwiftUI
 struct MessageAction: Identifiable {
     let title: String
     let symbol: String
+    var service: MusicService?
     var isDestructive = false
     let perform: () -> Void
 
-    var id: String { title }
+    let id = UUID()
 }
 
 struct FocusedMessage: View {
@@ -84,7 +85,7 @@ struct FocusedMessage: View {
 
     private static let barHeight: CGFloat = 58
     private static let actionHeight: CGFloat = 48
-    private static let actionsWidth: CGFloat = 250
+    private static let actionsWidth: CGFloat = 280
     private static let gap: CGFloat = 8
 
     var body: some View {
@@ -135,7 +136,8 @@ struct FocusedMessage: View {
         let source = focus.source.offsetBy(dx: -origin.x, dy: -origin.y)
         let hasReactions = item.bubble.row.message.delivery == nil
         let above = hasReactions ? Self.barHeight + Self.gap : 0
-        let actionsHeight = CGFloat(item.actions.count) * Self.actionHeight
+        let listHeight = CGFloat(item.actions.count) * Self.actionHeight
+        let actionsHeight = min(listHeight, size.height * 0.45)
         let below = item.actions.isEmpty ? 0 : actionsHeight + Self.gap
         let room = size.height - 2 * Self.gap - above - below
         let isTall = source.height > room
@@ -167,7 +169,13 @@ struct FocusedMessage: View {
                     .animated(isOpen)
             }
             if !item.actions.isEmpty {
-                actionList
+                Group {
+                    if listHeight > actionsHeight {
+                        ScrollView { actionList }
+                    } else {
+                        actionList
+                    }
+                }
                     .frame(width: Self.actionsWidth, height: actionsHeight)
                     .raised(radius: 22)
                     .scaleEffect(isOpen ? 1 : 0.3, anchor: isOwn ? .topTrailing : .topLeading)
@@ -226,10 +234,16 @@ struct FocusedMessage: View {
                     focus.close()
                 } label: {
                     HStack(spacing: 14) {
-                        Symbol(action.symbol, size: 17)
-                            .frame(width: 24)
+                        if let service = action.service {
+                            service.logo(size: 22).frame(width: 24)
+                        } else {
+                            Symbol(action.symbol, size: 17).frame(width: 24)
+                        }
                         Text(action.title)
                             .font(.system(size: 17))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                            .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                     }
                     .foregroundStyle(action.isDestructive ? Theme.danger : .white)

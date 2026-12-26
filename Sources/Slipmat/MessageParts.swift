@@ -73,7 +73,7 @@ struct MessageCards: View {
     /// The time, for the end of the last card.
     let stamp: Stamp?
     let isBelowText: Bool
-    let hasSmallCovers: Bool
+    var hasSmallCovers = false
     /// See `AudioCard`.
     var showsPlayer = false
     let openProfile: (_ pid: String) -> Void
@@ -100,9 +100,7 @@ struct MessageCards: View {
                 let card = links[index]
                 let isLast = index == links.count - 1
                 if card.style == .music {
-                    MusicCard(
-                        card: card, width: width, isCompact: hasSmallCovers,
-                        stamp: isLast ? stamp?.colored(.white.opacity(0.62)) : nil)
+                    MusicCard(card: card, width: width, isCompact: hasSmallCovers)
                 } else {
                     LinkCardView(
                         card: card, isOwn: isOwn, width: width, stamp: isLast ? stamp : nil,
@@ -172,8 +170,11 @@ extension ChatMessage {
 
 extension ChatSession {
     /// What the user can do with a message, besides reactions.
-    func actions(for message: ChatMessage, in chat: Chat) -> [MessageAction] {
-        var actions: [MessageAction] = []
+    func actions(for message: ChatMessage, in chat: Chat, openURL: OpenURLAction) -> [MessageAction] {
+        let music = message.cards.filter { $0.style == .music }
+        var actions = music.flatMap {
+            $0.musicActions(preferred: account.musicService, showTitle: music.count > 1, openURL: openURL)
+        }
         // A post has its own copy button, because its text is only a summary.
         if message.post == nil, !message.text.isEmpty {
             actions.append(MessageAction(title: "Copy", symbol: "doc.on.doc") { Clipboard.copy(message.text) })

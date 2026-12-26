@@ -10,6 +10,7 @@ import SwiftUI
 /// All chats of the user, kept up to date over one WebSocket that reconnects when it drops.
 @MainActor @Observable final class ChatSession {
     private(set) var account: Account { didSet { store.update(account) } }
+    private(set) var isSavingMusicService = false
     let events: EventStore
     let requests: RequestStore
     let live: LiveStore
@@ -66,6 +67,18 @@ import SwiftUI
             guard let self else { throw CancellationError() }
             return try await joinEvent(slug)
         }
+    }
+
+    func setMusicService(_ service: MusicService?) async throws {
+        guard !isSavingMusicService, let version = account.meta?.version, service != account.musicService else { return }
+        isSavingMusicService = true
+        let time = BackgroundTime()
+        defer {
+            time.end()
+            isSavingMusicService = false
+        }
+        let settings = Account.Settings(version: version, preferredMusicService: service?.rawValue ?? "")
+        account = try await API.decode(api.patch("account/update/settings/", settings))
     }
 
     /// Pinned chats first in the order of the user, then the others with the newest message first.

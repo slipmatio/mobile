@@ -159,15 +159,21 @@ struct LiveTrackStrip: View {
     }
 }
 
-/// The track with its large cover and a button for each music service.
 struct LiveTrackView: View {
     @Environment(\.windowWidth) private var windowWidth
+    @Environment(\.openURL) private var openURL
+    @Environment(ChatSession.self) private var chats
     let track: NowPlaying.Track
 
     var body: some View {
         ScrollView {
-            MusicCard(card: track.card, width: Self.cardWidth(windowWidth), isCompact: false, stamp: nil)
+            MusicCard(card: track.card, width: Self.cardWidth(windowWidth))
                 .clipShape(RoundedRectangle(cornerRadius: 24))
+                .contextMenu {
+                    ForEach(track.card.musicActions(preferred: chats.account.musicService, openURL: openURL)) { action in
+                        Button(action.title, action: action.perform)
+                    }
+                }
                 .padding(16)
                 .frame(maxWidth: .infinity)
         }

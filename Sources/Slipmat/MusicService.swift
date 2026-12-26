@@ -10,6 +10,7 @@ struct ServiceLink: Decodable, Hashable {
     var player: MusicService? {
         switch service ?? kind {
         case "apple", "apple_music": .apple
+        case "youtube_music": .youtubeMusic
         case "youtube": kind == "youtube" ? .youtube : .youtubeMusic
         case let name?: MusicService(rawValue: name)
         case nil: nil
@@ -43,15 +44,6 @@ enum MusicService: String, CaseIterable {
         case .bandcamp: "Bandcamp"
         case .soundcloud: "SoundCloud"
         case .youtube: "YouTube"
-        }
-    }
-
-    /// The name for a narrow button.
-    var shortName: String {
-        switch self {
-        case .apple: "Apple"
-        case .youtubeMusic: "YouTube"
-        default: name
         }
     }
 

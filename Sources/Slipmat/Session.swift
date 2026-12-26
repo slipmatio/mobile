@@ -4,6 +4,11 @@ import SkipFuse
 import SkipKeychain
 
 struct Account: Decodable {
+    struct Settings: Codable {
+        let version: Int
+        let preferredMusicService: String?
+    }
+
     /// The part of the user in the team of an artist.
     struct Membership: Decodable {
         let artistSlug: String
@@ -15,6 +20,9 @@ struct Account: Decodable {
     let username: String
     let photoUrl: String?
     let memberships: [Membership]
+    let meta: Settings?
+
+    var musicService: MusicService? { meta?.preferredMusicService.flatMap(MusicService.init(rawValue:)) }
 
     /// The name beside the name of an artist, which is often the same as the username.
     var handle: String { "@\(username)" }

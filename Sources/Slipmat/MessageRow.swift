@@ -22,6 +22,7 @@ struct MessageRow: View {
     let openPost: (ChatMessage) -> Void
     let react: (Reaction, ChatMessage) -> Void
     @Environment(\.windowWidth) private var windowWidth
+    @Environment(\.openURL) private var openURL
     @Environment(MessageFocus.self) private var focus
     @State private var place = BubblePlace()
 
@@ -74,7 +75,7 @@ struct MessageRow: View {
                 // The end of the touch must not tap a button in the bubble.
                 .disabled(isHidden)
                 .onHold(place, isHeld: isHeld) {
-                    let actions = chats.actions(for: message, in: chat)
+                    let actions = chats.actions(for: message, in: chat, openURL: openURL)
                     // A post on its way has nothing to show.
                     guard message.delivery == nil || !actions.isEmpty else { return }
                     focus.show(.init(bubble: bubble, place: place, maxWidth: maxWidth, actions: actions))

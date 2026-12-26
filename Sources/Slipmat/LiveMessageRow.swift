@@ -4,6 +4,7 @@ import SwiftUI
 struct LiveMessageRow: View {
     @Environment(ChatSession.self) private var chats
     @Environment(\.windowWidth) private var windowWidth
+    @Environment(\.openURL) private var openURL
     @AppStorage("showImages") private var showsImages = true
     @AppStorage("showLinkPreviews") private var showsLinkPreviews = true
     let row: MessageRow.Item
@@ -69,7 +70,7 @@ struct LiveMessageRow: View {
         .contentShape(Rectangle())
         #endif
         .contextMenu {
-            ForEach(chats.actions(for: message, in: chat)) { action in
+            ForEach(chats.actions(for: message, in: chat, openURL: openURL)) { action in
                 Button(role: action.isDestructive ? .destructive : nil, action: action.perform) {
                     SymbolLabel(action.title, symbol: action.symbol)
                 }
