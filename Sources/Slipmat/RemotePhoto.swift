@@ -1,5 +1,6 @@
 #if !os(Android)
 import ImageIO
+import Photos
 #endif
 import SwiftUI
 
@@ -21,6 +22,12 @@ struct RemotePhoto: View {
             default:
                 Color.clear
             }
+        }
+    }
+
+    static func save(_ url: URL) async throws {
+        guard AndroidFiles.download(url.absoluteString, name: url.lastPathComponent, type: nil) else {
+            throw Failure(errorDescription: "Could not start the download.")
         }
     }
 
@@ -103,6 +110,16 @@ struct RemotePhoto: View {
     }
 
     private static func key(_ url: URL, _ maxPixels: Int) -> NSString { "\(maxPixels) \(url)" as NSString }
+
+    @concurrent static func save(_ url: URL) async throws {
+        guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else {
+            throw Failure(errorDescription: "Allow Slipmat to add photos in Settings.")
+        }
+        let (data, _) = try await session.data(from: url)
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+        }
+    }
 
     @concurrent private static func load(_ url: URL, maxPixels: Int) async -> CGImage? {
         guard let (data, _) = try? await session.data(from: url),

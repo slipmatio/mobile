@@ -68,16 +68,16 @@ final class AndroidFiles {
 
     /// Saves a file in the Downloads folder. Android shows the progress in a notification. Returns `false` if the app
     /// cannot do it.
-    static func download(_ address: String, name: String, type: String) -> Bool {
+    static func download(_ address: String, name: String, type: String?) -> Bool {
         // Older versions need a permission for the folder.
         guard Build.VERSION.SDK_INT >= 29 else { return false }
         do {
             let context = ProcessInfo.processInfo.androidContext
             let request = DownloadManager.Request(Uri.parse(address))
                 .setTitle(name)
-                .setMimeType(type)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            if let type { request.setMimeType(type) }
             (context.getSystemService(Context.DOWNLOAD_SERVICE) as! DownloadManager).enqueue(request)
             Toast.makeText(context, "Saving to Downloads", Toast.LENGTH_SHORT).show()
             return true

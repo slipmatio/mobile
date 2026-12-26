@@ -75,11 +75,17 @@ struct MessageList: View {
                 // The end also moves when rows get their real heights and when bars, the keyboard or a new line in the
                 // composer come in.
                 if isScrolling { holdsUnread = false }
+                #if !os(Android)
+                if holdsUnread, hasReachedStart, distance <= 1 {
+                    holdsUnread = false
+                    isAtEnd = true
+                }
+                #endif
                 if isScrolling || holdsUnread || !isAtEnd {
                     // On Android, a new message is first below the end. It must not stop a user who scrolls back to the
                     // end of a busy chat.
                     isAtEnd = distance <= Self.endMargin || isAtEnd && isReturning
-                } else if distance > 1 {
+                } else if abs(distance) > 1 {
                     scrollToEnd(proxy)
                 }
             }
@@ -108,26 +114,20 @@ struct MessageList: View {
             .scrollDismissesKeyboard(.immediately)
             .softEdges()
             .overlay(alignment: .bottomTrailing) {
-                if !isAtEnd { endButton { scrollToEnd(proxy) } }
+                ZStack {
+                    if !isAtEnd { endButton { scrollToEnd(proxy) } }
+                }
+                .animation(.easeOut(duration: 0.2), value: isAtEnd)
             }
-            .animation(.easeOut(duration: 0.2), value: isAtEnd)
             .onChange(of: isScrolling) {
                 if isLive { chats.live.heartbeat.markActivity() }
             }
-            .onAppear { scrollToStart(proxy) }
+            .onAppear {
+                if !hasReachedStart { scrollToStart(proxy) }
+            }
             .onAppear { reportEnd() }
             .onDisappear { chats.setAtEnd(false, of: chat) }
             .onChange(of: showsEnd) { reportEnd() }
-            #if !os(Android)
-            .task(id: holdsUnread) {
-                // The first scroll knows only the estimated heights of the rows, and lands beside the line. Do not
-                // repeat it when the geometry changes: each scroll changes the estimates, and the app hangs.
-                for _ in 0..<6 where holdsUnread {
-                    try? await Task.sleep(for: .milliseconds(50))
-                    if holdsUnread { scrollToStart(proxy) }
-                }
-            }
-            #endif
             .onChange(of: messages.last?.id) {
                 if isAtEnd || messages.last?.delivery != nil { scrollToEnd(proxy) }
             }
@@ -185,7 +185,15 @@ struct MessageList: View {
     private var startID: String? { firstUnreadID ?? messages.last?.id }
 
     private func appeared(_ message: ChatMessage, _ proxy: ScrollViewProxy) {
-        if message.id == startID { hasReachedStart = true }
+        if message.id == startID, !hasReachedStart {
+            hasReachedStart = true
+            #if !os(Android)
+            // The first scroll uses estimated row heights. Once the row exists, align it or the end if it fits.
+            if holdsUnread {
+                if isAtEnd { scrollToEnd(proxy) } else { scrollToStart(proxy) }
+            }
+            #endif
+        }
         #if os(Android)
         // The list starts at the oldest message, and `proxy` does nothing before the first row.
         guard hasOpened else {
@@ -327,7 +335,14 @@ extension View {
 
 @available(iOS 18, macOS 15, *)
 private extension ScrollGeometry {
-    var distanceToEnd: CGFloat { contentSize.height - visibleRect.maxY + contentInsets.bottom }
+    var distanceToEnd: CGFloat {
+        #if os(Android)
+        return max(0, contentSize.height - visibleRect.maxY + contentInsets.bottom)
+        #else
+        let height = max(contentSize.height, visibleRect.height - contentInsets.top - contentInsets.bottom)
+        return height - visibleRect.maxY + contentInsets.bottom
+        #endif
+    }
 }
 
 #if SKIP

@@ -193,9 +193,10 @@ copy, then assign it.
 - iOS: from the end of a long `LazyVStack`, a scroll to a row far above lands at the end again. Only
   the heights of the last rows are known. Start the list at its top, with
   `defaultScrollAnchor(.top, for: .initialOffset)`, and scroll down from there.
-- With `anchor: .top`, the first scroll lands beside the row, because the heights below are estimates.
-  Repeat it a few times, some milliseconds apart. Never repeat it from `onScrollGeometryChange`: each
-  scroll changes the estimates, and the layout never ends.
+- With `anchor: .top`, the first scroll can miss the row or go past the end. Correct it once when
+  the row appears, as in `MessageList`. Timed retries move the rows while the user reads. Never
+  repeat a scroll to the top from `onScrollGeometryChange`: each scroll changes the estimates,
+  and the layout never ends.
 
 ## Android: a new row changes its height after the first layout
 
@@ -267,8 +268,9 @@ While a `LazyVStack` opens, its height is an estimate, and the bars change the i
 corrects the position for the content, but not for the insets. For a moment the list also shows its
 first row, so `onAppear` runs there.
 
-- Until the user scrolls, call `scrollTo` again each time the distance to the end changes. Use
-  `onScrollPhaseChange` to know who scrolls.
+- Until the user scrolls, correct the distance to the end in both directions. A negative distance
+  can leave a gap above the composer. Exclude the free space in lists shorter than the viewport.
+  Use `onScrollPhaseChange` to know who scrolls.
 - Before the first row loads more rows, wait a moment in `task`, which ends when the row disappears.
 
 ## Android: a view appears without its transition
