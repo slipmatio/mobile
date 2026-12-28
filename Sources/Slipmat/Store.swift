@@ -10,6 +10,7 @@ struct ChatRecord: Equatable {
     var artist: ChatArtist?
     var alerts = ChatAlerts()
     var draft = ""
+    var draftReply: ChatMessage.Quote?
     var draftAudio: ChatMessage.Audio?
     var hasHistory = false
     var gapID: String?
@@ -145,6 +146,10 @@ final class Store: @unchecked Sendable {
             },
             { db in try db.exec(sql: "ALTER TABLE account ADD COLUMN settings TEXT") },
             { db in try db.exec(sql: "ALTER TABLE cards ADD COLUMN duration_seconds INTEGER") },
+            { db in
+                try db.exec(sql: "ALTER TABLE messages ADD COLUMN reply_to TEXT")
+                try db.exec(sql: "ALTER TABLE chats ADD COLUMN draft_reply TEXT")
+            },
         ])
         return db
     }
@@ -260,7 +265,7 @@ extension Store {
                 sql: """
                     UPDATE chats SET name = ?, photo_url = ?, artist_slug = ?, artist_name = ?, alerts = ?, draft = ?,
                     has_history = ?, gap_id = ?, membership_id = ?, read_at = ?, unread_count = ?, mention_count = ?,
-                    first_unread_id = ?, draft_audio = ?
+                    first_unread_id = ?, draft_audio = ?, draft_reply = ?
                     WHERE slug = ?
                     """,
                 parameters: [
@@ -269,7 +274,7 @@ extension Store {
                     .long(chat.hasHistory ? 1 : 0), SQLValue(chat.gapID),
                     SQLValue(state?.membershipId), SQLValue(state?.readAt.timeIntervalSinceReferenceDate),
                     SQLValue(state?.unreadCount), SQLValue(state?.mentionCount), SQLValue(state?.firstUnreadId),
-                    try SQLValue(json: chat.draftAudio), .text(chat.slug),
+                    try SQLValue(json: chat.draftAudio), try SQLValue(json: chat.draftReply), .text(chat.slug),
                 ])
         }
     }
@@ -315,7 +320,8 @@ extension Store {
             }
             let chats = try db.selectAll(sql: """
                 SELECT slug, person_pid, name, photo_url, alerts, draft, has_history, gap_id,
-                membership_id, read_at, unread_count, mention_count, first_unread_id, artist_slug, artist_name, draft_audio
+                membership_id, read_at, unread_count, mention_count, first_unread_id, artist_slug, artist_name,
+                draft_audio, draft_reply
                 FROM chats
                 """).map { row in
                     let slug = row[0].textValue!
@@ -328,7 +334,8 @@ extension Store {
                     let chat = ChatRecord(
                         slug: slug, personPID: row[1].textValue, name: row[2].textValue!, photoURL: row[3].url,
                         artist: artist, alerts: row[4].json() ?? ChatAlerts(), draft: row[5].textValue!,
-                        draftAudio: row[15].json(), hasHistory: row[6].int == 1, gapID: row[7].textValue, readState: state)
+                        draftReply: row[16].json(), draftAudio: row[15].json(), hasHistory: row[6].int == 1,
+                        gapID: row[7].textValue, readState: state)
                     return (chat, messages[slug] ?? [], draftPhotos: draftPhotos[slug] ?? [])
                 }
             let sent = messages.values.joined().flatMap { [$0.photo?.file, $0.audio?.file] }
@@ -374,7 +381,7 @@ extension Store {
             SQLValue(message.post?.kind), SQLValue(message.post?.title), SQLValue(message.post?.lang),
             SQLValue(message.post?.lines), SQLValue(failure), SQLValue(message.photo?.thumbnailUrl),
             SQLValue(message.photo?.file), SQLValue(message.asArtist.map { $0 ? 1 : 0 }),
-            try SQLValue(json: message.details), try SQLValue(json: message.audio),
+            try SQLValue(json: message.details), try SQLValue(json: message.audio), try SQLValue(json: message.replyTo),
         ])
         for pid in message.mentions { try db.insert("mentions", [id, .text(pid)]) }
         for (pid, reaction) in message.reactions ?? [:] { try db.insert("reactions", [id, .text(pid), .text(reaction)]) }
@@ -431,7 +438,7 @@ extension Store {
         for row in try db.selectAll(sql: """
             SELECT id, slug, type, pid, nick, content, created_at, last_modified_at, event_type,
             photo_url, photo_width, photo_height, post_kind, post_title, post_lang, post_lines, failure,
-            photo_thumbnail_url, photo_file, as_artist, details, audio
+            photo_thumbnail_url, photo_file, as_artist, details, audio, reply_to
             FROM messages ORDER BY slug, created_at, id
             """) {
             let id = row[0].textValue!
@@ -447,7 +454,7 @@ extension Store {
                 },
                 cards: cards[id] ?? [], reactions: reactions[id] ?? [:],
                 delivery: row[16].textValue.map { .failed($0) }, asArtist: row[19].int.map { $0 == 1 },
-                details: row[20].json(), audio: row[21].json()))
+                details: row[20].json(), audio: row[21].json(), replyTo: row[22].json()))
         }
         return messages
     }

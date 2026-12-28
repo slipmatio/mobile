@@ -152,6 +152,7 @@ struct ChatAlerts: Codable, Equatable {
     var audience: LiveAudience?
     /// The text that the user has written but not sent.
     var draft = "" { didSet { save() } }
+    var draftReply: ChatMessage.Quote? { didSet { save() } }
     private(set) var draftPhotos: [DraftPhoto] = [] {
         didSet { store?.save(draftPhotos: draftPhotos.compactMap(\.photo), in: slug) }
     }
@@ -226,6 +227,7 @@ struct ChatAlerts: Codable, Equatable {
         _hasHistory = record.hasHistory
         _gapID = record.gapID
         _draft = record.draft
+        _draftReply = record.draftReply
         _draftPhotos = draftPhotos.map { DraftPhoto(photo: $0) }
         _draftAudio = record.draftAudio
         // The database does not tell whether the server has older messages.
@@ -235,7 +237,8 @@ struct ChatAlerts: Codable, Equatable {
     private func save() {
         let record = ChatRecord(
             slug: slug, personPID: personPID, name: name, photoURL: photoURL, artist: artist, alerts: alerts,
-            draft: draft, draftAudio: draftAudio, hasHistory: hasHistory, gapID: gapID, readState: readState)
+            draft: draft, draftReply: draftReply, draftAudio: draftAudio, hasHistory: hasHistory, gapID: gapID,
+            readState: readState)
         guard record != saved else { return }
         saved = record
         store?.save(record)
@@ -257,7 +260,11 @@ struct ChatAlerts: Codable, Equatable {
             }
             // The summary can confirm a text that this device sent. It lacks files and cards, so nothing else changes.
             let known = allMessages.first { $0.id == last.id }
-            if known == nil || known?.delivery != nil && known?.photo == nil && known?.audio == nil { merge([last]) }
+            if known == nil || known?.delivery != nil && known?.photo == nil && known?.audio == nil {
+                var latest = last
+                latest.replyTo = known?.replyTo
+                merge([latest])
+            }
         }
     }
 
@@ -298,6 +305,12 @@ struct ChatAlerts: Codable, Equatable {
             } else {
                 indexes[message.id] = merged.count
                 merged.append(message)
+            }
+        }
+        for hidden in merged where hidden.isHidden {
+            if draftReply?.id == hidden.id { draftReply = nil }
+            for index in merged.indices where merged[index].replyTo?.id == hidden.id {
+                merged[index].replyTo = .init(id: hidden.id)
             }
         }
         merged.removeAll(where: \.isHidden)
@@ -350,6 +363,7 @@ struct ChatAlerts: Codable, Equatable {
 
     func clearDraft() {
         draft = ""
+        draftReply = nil
         draftPhotos = []
         draftAudio = nil
     }
@@ -362,10 +376,13 @@ struct ChatAlerts: Codable, Equatable {
     }
 
     func remove(_ message: ChatMessage) {
-        allMessages.removeAll { $0.id == message.id }
+        var hidden = message
+        hidden.isHidden = true
+        merge([hidden])
     }
 
     func removeMessages(from pids: Set<String>) {
+        if let pid = draftReply?.pid, pids.contains(pid) { draftReply = nil }
         allMessages.removeAll { pids.contains($0.pid) }
     }
 

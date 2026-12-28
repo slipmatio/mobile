@@ -158,7 +158,7 @@ extension ChatMessage {
 
     /// The text of a message of one to three emoji, which shows them large.
     func largeEmoji(_ runs: [TextRun]) -> String? {
-        guard photo == nil, audio == nil, !isAction, runs.count == 1 else { return nil }
+        guard photo == nil, audio == nil, replyTo == nil, !isAction, runs.count == 1 else { return nil }
         let text = runs[0].text.filter { !$0.isWhitespace }
         let isEmoji = text.allSatisfy { character in
             let scalars = character.unicodeScalars

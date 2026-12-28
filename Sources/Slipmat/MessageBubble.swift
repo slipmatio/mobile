@@ -1,5 +1,26 @@
 import SwiftUI
 
+struct ReplyPreview: View {
+    let quote: ChatMessage.Quote
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let nick = quote.nick {
+                Text(nick).font(.system(size: 13, weight: .semibold))
+            }
+            Text(quote.summary ?? "Message deleted")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.8))
+        }
+        .lineLimit(1)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .background(Color.black.opacity(0.18))
+        .overlay(alignment: .leading) { Color.white.opacity(0.65).frame(width: 3) }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
 struct MessageBubble: View {
     @Environment(ChatSession.self) private var chats
     @AppStorage("showImages") private var showsImages = true
@@ -13,6 +34,7 @@ struct MessageBubble: View {
     let openProfile: (_ pid: String) -> Void
     let openPost: () -> Void
     let react: (Reaction) -> Void
+    let jump: (String) -> Void
 
     var body: some View {
         let runs = runs
@@ -24,6 +46,17 @@ struct MessageBubble: View {
                 let isPhotoAlone = runs.isEmpty && !hasCards && !hasReactions
                 VStack(alignment: .leading, spacing: 0) {
                     if hasName { name.padding(.horizontal, 12).padding(.top, 7) }
+                    if let quote = message.replyTo {
+                        let ignored = quote.pid.map { chats.ignoredPIDs.contains($0) } ?? false
+                        Button { jump(quote.id) } label: {
+                            ReplyPreview(quote: ignored ? .init(id: quote.id, summary: "Message hidden") : quote)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(ignored || quote.nick == nil)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 7)
+                        .padding(.bottom, hasName || photo != nil || hasCards ? 5 : 0)
+                    }
                     if let photo {
                         if showsImages {
                             MessagePhoto(

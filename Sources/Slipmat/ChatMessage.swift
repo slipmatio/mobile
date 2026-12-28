@@ -1,6 +1,15 @@
 import Foundation
 
 struct ChatMessage: Identifiable, Equatable {
+    struct Quote: Codable, Equatable {
+        let id: String
+        var pid: String?
+        var nick: String?
+        var summary: String?
+    }
+
+    var quote: Quote { Quote(id: id, pid: pid, nick: nick, summary: summary) }
+
     struct Photo: Decodable, Equatable {
         /// `nil` until Slipmat has the photo.
         var url: String?
@@ -89,6 +98,7 @@ struct ChatMessage: Identifiable, Equatable {
     var asArtist: Bool?
     var details: Details?
     var audio: Audio?
+    var replyTo: Quote?
 
     var isSystem: Bool { type == "SYSTEM" }
     /// A "/me" message, such as "Uninen waves".
@@ -110,7 +120,7 @@ struct ChatMessage: Identifiable, Equatable {
         if type == "MARKDOWN", let match = line.wholeMatch(of: /\[(.+?)\] ?(.*)/) {
             return match.2.isEmpty ? match.1.prefix(1).uppercased() + match.1.dropFirst() : String(match.2)
         }
-        if let audio, line.isEmpty { return audio.originalFilename }
+        if let audio, line.isEmpty { return audio.mimeType == "audio/mp4" ? "Voice message" : audio.originalFilename }
         // The list of chats has no `audio`, only the link to the file at the end of the text.
         if audio == nil, let link = runs.last, let url = link.url, ["mp3", "m4a"].contains(url.pathExtension),
            !url.absoluteString.hasSuffix(link.text), line.count > link.text.count, line.hasSuffix(link.text) {
@@ -158,7 +168,7 @@ extension ChatMessage {
 /// The API leaves out null and default values, so those fields are optional.
 extension ChatMessage: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case id, type, pid, nick, content, createdAt, lastModifiedAt, isHidden, asArtist, meta, reactions
+        case id, type, pid, nick, content, createdAt, lastModifiedAt, isHidden, asArtist, meta, reactions, replyTo
     }
 
     private struct Meta: Decodable {
@@ -188,6 +198,7 @@ extension ChatMessage: Decodable {
         lastModifiedAt = try values.decodeIfPresent(Date.self, forKey: .lastModifiedAt)
         isHidden = try values.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
         asArtist = try values.decodeIfPresent(Bool.self, forKey: .asArtist)
+        replyTo = try values.decodeIfPresent(Quote.self, forKey: .replyTo)
         reactions = try values.decodeIfPresent([String: String].self, forKey: .reactions)
         eventType = meta?.eventType
         mentions = meta?.mentions ?? []

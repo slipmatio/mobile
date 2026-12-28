@@ -149,14 +149,17 @@ import SwiftUI
     }
 
     /// Shows the messages at once. Throws only if Slipmat cannot take such a message at all.
-    func send(_ text: String, photos: [ChatMessage.Photo], audio: ChatMessage.Audio? = nil, to chat: Chat) throws {
+    func send(
+        _ text: String, photos: [ChatMessage.Photo], audio: ChatMessage.Audio? = nil,
+        replyingTo quote: ChatMessage.Quote? = nil, to chat: Chat
+    ) throws {
         let hasFiles = !photos.isEmpty || audio != nil
         let action = text.hasPrefix("/me ") ? text.dropFirst(4).trimmingCharacters(in: .whitespaces) : nil
         if text.hasPrefix("/"), action == nil || hasFiles {
             throw Failure(errorDescription: "A \(hasFiles ? "caption" : "message") cannot start with a slash.")
         }
         let artist = speakingArtist(in: chat)
-        let messages = if hasFiles {
+        var messages = if hasFiles {
             // The text goes with the last file, as in the composer.
             photos.indices.map {
                 let isLast = audio == nil && $0 == photos.count - 1
@@ -165,6 +168,7 @@ import SwiftUI
         } else {
             [ChatMessage(sending: action ?? text, isAction: action != nil, from: account, as: artist)]
         }
+        messages[messages.count - 1].replyTo = quote
         chat.merge(messages)
         for message in messages { deliver(message, in: chat) }
     }
@@ -216,13 +220,15 @@ import SwiftUI
         struct Body: Encodable {
             let id: String
             let contentRaw: String
+            let replyToId: String?
             let type: String?
             let asUser: Bool
             let asArtist: Bool
         }
         // Slipmat sets the type `ARTIST` itself.
         let body = Body(
-            id: message.id, contentRaw: message.text, type: message.isAction ? message.type : nil,
+            id: message.id, contentRaw: message.text, replyToId: message.replyTo?.id,
+            type: message.isAction ? message.type : nil,
             asUser: message.asArtist != true, asArtist: message.asArtist == true)
         _ = try await api.post("chat/channels/\(chat.slug)/messages/", body)
     }
@@ -230,10 +236,11 @@ import SwiftUI
     private func upload<Reply: Decodable>(
         _ file: URL, name: String, type: String, with message: ChatMessage, to chat: Chat
     ) async throws -> Reply {
-        let fields = [
+        var fields = [
             "channel_slug": chat.slug, "id": message.id, "message": message.text,
             "as_user": "\(message.asArtist != true)", "as_artist": "\(message.asArtist == true)",
         ]
+        fields["reply_to_id"] = message.replyTo?.id
         return try await API.decode(api.upload("uploads/chat/", fields: fields, file: file, name: name, type: type) { part in
             Task { @MainActor in
                 if message.id == chat.sends.first?.id { chat.uploadProgress[message.id] = part }

@@ -120,7 +120,7 @@ extension ChatSession {
     }
 
     /// Throws if the command is wrong, or if Slipmat refuses it.
-    func run(_ typed: TypedCommand, in chat: Chat) async throws -> CommandResult {
+    func run(_ typed: TypedCommand, in chat: Chat, replyingTo quote: ChatMessage.Quote?) async throws -> CommandResult {
         guard let command = typed.command else {
             throw Failure(errorDescription: "There is no /\(typed.name) command. Type / to see them all.")
         }
@@ -141,7 +141,7 @@ extension ChatSession {
 
         switch command {
         case .me:
-            try send("/me \(arguments)", photos: [], to: chat)
+            try send("/me \(arguments)", photos: [], replyingTo: quote, to: chat)
             return .done(nil)
         case .help:
             return .help

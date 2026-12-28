@@ -24,6 +24,7 @@ struct MessageList: View {
     /// The user scrolls toward the newest message. Only Android reports it.
     @State private var isReturning = false
     @State private var isLoadingOlder = false
+    @State private var jumpID: String?
     /// The part of `topInset` that moves all rows, so that the "Unread messages" line is below the header when the list
     /// opens. A header must not move the messages that the user reads, so the rest only adds space above the first row.
     @State private var openingInset: CGFloat
@@ -125,6 +126,16 @@ struct MessageList: View {
             .onAppear {
                 if !hasReachedStart { scrollToStart(proxy) }
             }
+            .task(id: jumpID) {
+                if let jumpID { await loadOriginal(jumpID) }
+            }
+            .onChange(of: loadedOriginal) {
+                guard let id = loadedOriginal else { return }
+                jumpID = nil
+                holdsUnread = false
+                isAtEnd = false
+                proxy.scrollTo(id, anchor: .center)
+            }
             .onAppear { reportEnd() }
             .onDisappear { chats.setAtEnd(false, of: chat) }
             .onChange(of: showsEnd) { reportEnd() }
@@ -176,7 +187,7 @@ struct MessageList: View {
             } else {
                 MessageRow(
                     row: row, chat: chat, openPhoto: openPhoto, openProfile: openProfile, openPost: openPost,
-                    react: react)
+                    react: react, jump: { jumpID = $0 })
             }
         }
     }
@@ -208,12 +219,30 @@ struct MessageList: View {
         chats.saw(message, in: chat)
     }
 
+    private var loadedOriginal: String? {
+        guard let jumpID, messages.contains(where: { $0.id == jumpID }) else { return nil }
+        return jumpID
+    }
+
+    private func loadOriginal(_ id: String) async {
+        do {
+            while !Task.isCancelled, jumpID == id, loadedOriginal == nil {
+                guard chat.olderCursor != nil else { throw Failure(errorDescription: "Message unavailable.") }
+                try await chats.loadOlder(in: chat)
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            jumpID = nil
+            problem = ActionProblem(title: "Could not open message", reason: error.localizedDescription)
+        }
+    }
+
     private func loadOlder(from message: ChatMessage) async {
         guard message.id == messages.first?.id else { return }
         // While the list opens, it shows the oldest row for a moment. The task ends when the row goes off screen, but
         // on a slow device the wait can end first.
         try? await Task.sleep(for: .milliseconds(200))
-        guard !Task.isCancelled, hasReachedStart, chat.olderCursor != nil, !isLoadingOlder else { return }
+        guard !Task.isCancelled, hasReachedStart, chat.olderCursor != nil, !isLoadingOlder, jumpID == nil else { return }
         isLoadingOlder = true
         Task {
             do {

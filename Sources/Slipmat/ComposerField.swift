@@ -15,13 +15,15 @@ struct ComposerField: View {
     /// The space before the text.
     let inset: CGFloat
     let pastePhotos: ([PhotoLoader]) -> Void
+    let replyID: String?
     /// What the return key of the keyboard does. If it is `nil`, the key starts a new line.
     var submit: (() -> Void)?
 
     #if os(iOS)
     var body: some View {
         ComposerTextView(
-            text: $text, caret: $caret, highlights: highlights, prompt: prompt, pastePhotos: pastePhotos, submit: submit
+            text: $text, caret: $caret, highlights: highlights, prompt: prompt, pastePhotos: pastePhotos,
+            replyID: replyID, submit: submit
         )
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
@@ -47,6 +49,7 @@ struct ComposerField: View {
             .font(.system(size: 17))
             .foregroundStyle(.white)
             .focused($isFocused)
+            .onChange(of: replyID) { if replyID != nil { isFocused = true } }
             .onChange(of: isFocused) {
                 if !isFocused { caret = nil }
             }
@@ -110,6 +113,7 @@ private struct ComposerTextView: UIViewRepresentable {
     let highlights: [Range<Int>]
     let prompt: String
     let pastePhotos: ([PhotoLoader]) -> Void
+    let replyID: String?
     let submit: (() -> Void)?
 
     private static let font = UIFont.systemFont(ofSize: 17)
@@ -132,6 +136,9 @@ private struct ComposerTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: PastingTextView, context: Context) {
+        if replyID != nil, replyID != context.coordinator.field.replyID {
+            Task { view.becomeFirstResponder() }
+        }
         context.coordinator.field = self
         view.pastePhotos = pastePhotos
         view.accessibilityLabel = prompt

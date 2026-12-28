@@ -21,6 +21,7 @@ struct MessageRow: View {
     let openProfile: (_ pid: String) -> Void
     let openPost: (ChatMessage) -> Void
     let react: (Reaction, ChatMessage) -> Void
+    let jump: (String) -> Void
     @Environment(\.windowWidth) private var windowWidth
     @Environment(\.openURL) private var openURL
     @Environment(MessageFocus.self) private var focus
@@ -75,7 +76,13 @@ struct MessageRow: View {
                 // The end of the touch must not tap a button in the bubble.
                 .disabled(isHidden)
                 .onHold(place, isHeld: isHeld) {
-                    let actions = chats.actions(for: message, in: chat, openURL: openURL)
+                    var actions = chats.actions(for: message, in: chat, openURL: openURL)
+                    // Slipmat does not store an abuse notice, so it would refuse the reply.
+                    if message.delivery == nil, message.details?.abuseNotice != true {
+                        actions.insert(MessageAction(title: "Reply", symbol: "arrowshape.turn.up.left") {
+                            chat.draftReply = message.quote
+                        }, at: 0)
+                    }
                     // A post on its way has nothing to show.
                     guard message.delivery == nil || !actions.isEmpty else { return }
                     focus.show(.init(bubble: bubble, place: place, maxWidth: maxWidth, actions: actions))
@@ -92,7 +99,7 @@ struct MessageRow: View {
         MessageBubble(
             row: row, chat: chat, showsName: !chat.isDirect && row.startsGroup, mediaWidth: min(300, maxWidth),
             openPhoto: openPhoto, openProfile: openProfile, openPost: { openPost(message) },
-            react: { react($0, message) })
+            react: { react($0, message) }, jump: jump)
     }
 
     /// The avatar and the padding of `bubbleLine` take the rest of the window.

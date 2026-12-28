@@ -4,7 +4,7 @@ import SwiftUI
 struct ChatPane: View {
     @Environment(ChatSession.self) private var chats
     let chat: Chat
-    /// Shows the messages in the look of the live page.
+    /// Uses the look and the behavior of the live page. See `MessageComposer`.
     var isLive = false
     var showsHype = false
     /// How much of the messages a header covers.
@@ -49,7 +49,7 @@ struct ChatPane: View {
             }
             MessageComposer(
                 chat: chat, caret: $caret, open: open, openPhoto: { photo = PhotoItem(url: $0) },
-                openMenu: isLive ? { open(.eventMenu) } : nil, sendsOnReturn: isLive, takesVoice: !isLive)
+                openMenu: isLive ? { open(.eventMenu) } : nil, isLive: isLive)
         }
         .onChange(of: chat.draft) {
             if isLive { chats.live.heartbeat.markActivity() }

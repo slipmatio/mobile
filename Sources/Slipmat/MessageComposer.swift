@@ -8,10 +8,10 @@ struct MessageComposer: View {
     let openPhoto: (URL) -> Void
     /// `nil` if the chat has no menu.
     var openMenu: (() -> Void)?
-    /// Whether the return key of the keyboard sends the message.
-    var sendsOnReturn = false
-    /// Whether the user can record a voice message.
-    var takesVoice = false
+    /// Live chat differs from normal chat on purpose. In live chat, the return key must always send the message, and no
+    /// user setting may change that.
+    let isLive: Bool
+    private var reply: ChatMessage.Quote? { isLive ? nil : chat.draftReply }
     @State private var problem: String?
     /// What a command has done. It goes away by itself.
     @State private var confirmation: String?
@@ -92,6 +92,19 @@ struct MessageComposer: View {
     private var field: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 0) {
+                if let reply {
+                    HStack {
+                        ReplyPreview(quote: reply)
+                        Spacer(minLength: 0)
+                        Button { chat.draftReply = nil } label: {
+                            Symbol("xmark", size: 14).frame(width: 40, height: 40)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Cancel reply")
+                    }
+                    .padding(.leading, 10)
+                    .padding(.top, 8)
+                }
                 if !chat.draftPhotos.isEmpty {
                     DraftPhotos(chat: chat, openPhoto: openPhoto)
                         .transition(.opacity)
@@ -107,9 +120,9 @@ struct MessageComposer: View {
                 ComposerField(
                     text: $chat.draft, caret: $caret, highlights: chats.mentionRanges(in: chat) + commandRange,
                     prompt: prompt, inset: canPostAsArtist ? 46 : 16, pastePhotos: attach,
-                    submit: sendsOnReturn ? { if canSend, !isRunning { send() } } : nil)
+                    replyID: reply?.id, submit: isLive ? { if canSend, !isRunning { send() } } : nil)
                 ZStack {
-                    if takesVoice, isEmpty, !isOpeningAudio {
+                    if !isLive, isEmpty, !isOpeningAudio {
                         VoiceButton(sendTitle: sendTitle, send: send)
                             .transition(.scale(scale: 0.6).combined(with: .opacity))
                             .id("record")
@@ -232,10 +245,11 @@ struct MessageComposer: View {
 
     private func send() {
         if !chat.hasDraftFiles, let command = TypedCommand(in: text) {
-            return run { show(try await chats.run(command, in: chat)) }
+            return run { show(try await chats.run(command, in: chat, replyingTo: reply)) }
         }
         do {
-            try chats.send(text, photos: chat.draftPhotos.compactMap(\.photo), audio: chat.draftAudio, to: chat)
+            try chats.send(
+                text, photos: chat.draftPhotos.compactMap(\.photo), audio: chat.draftAudio, replyingTo: reply, to: chat)
             withAnimation(.snappy(duration: 0.25)) { chat.clearDraft() }
         } catch {
             problem = error.localizedDescription
@@ -244,7 +258,8 @@ struct MessageComposer: View {
 
     private func send(_ voice: ChatMessage.Audio) {
         do {
-            try chats.send("", photos: [], audio: voice, to: chat)
+            try chats.send("", photos: [], audio: voice, replyingTo: reply, to: chat)
+            chat.draftReply = nil
         } catch {
             problem = error.localizedDescription
         }
