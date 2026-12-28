@@ -115,6 +115,7 @@ struct MessageComposer: View {
                     .padding(.leading, 10)
                     .padding(.top, 8)
                 }
+                if let url = previewURL { DraftLink(url: url) }
                 if !chat.draftPhotos.isEmpty {
                     DraftPhotos(photos: chat.draftPhotos, openPhoto: openPhoto) { chat.removeDraftPhoto($0) }
                         .transition(.opacity)
@@ -204,6 +205,14 @@ struct MessageComposer: View {
     private var isEmpty: Bool { text.isEmpty && !chat.hasDraftFiles }
 
     private var text: String { chat.draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var previewURL: URL? {
+        guard chat.draftAudio == nil, !isOpeningAudio, tooLong == nil,
+              let match = text.firstMatch(of: /(?i)\bhttps?:\/\/[^\s<>"]+/),
+              chat.hasDraftFiles || TypedCommand(in: text) == nil,
+              let url = URL(string: String(match.output)), url.host() != nil else { return nil }
+        return url
+    }
 
     private var canSend: Bool {
         !isEmpty && tooLong == nil && !isOpeningAudio && chat.draftPhotos.allSatisfy { $0.photo != nil }

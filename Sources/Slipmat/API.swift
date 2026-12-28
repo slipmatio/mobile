@@ -120,11 +120,46 @@ struct API: Sendable {
     }
 
     private func send(_ method: String, _ path: String, _ body: some Encodable) async throws -> Data {
+        try await send(jsonRequest(method, path, body))
+    }
+
+    private func jsonRequest(_ method: String, _ path: String, _ body: some Encodable) throws -> URLRequest {
         var request = request(path)
         request.httpMethod = method
         request.httpBody = try JSONEncoder().encode(body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        return try await send(request)
+        return request
+    }
+
+    @MainActor func preview(_ url: URL, update: (DraftPreview) -> Void) async throws {
+        var request = try jsonRequest("POST", "chat/preview/", ["url": url.absoluteString])
+        request.timeoutInterval = 15
+        let chunks = PreviewChunks()
+        let session = URLSession(configuration: Self.session.configuration, delegate: chunks, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        session.dataTask(with: request).resume()
+        var buffer = Data()
+        for await chunk in chunks.data.stream {
+            buffer.append(chunk)
+            while let end = buffer.firstIndex(of: 10) {
+                try Task.checkCancellation()
+                update(try Self.decode(buffer[..<end]))
+                buffer.removeSubrange(...end)
+            }
+        }
+    }
+
+    // Android has no URLSession.bytes(for:). A download can split a JSON line anywhere.
+    private final class PreviewChunks: NSObject, URLSessionDataDelegate, Sendable {
+        let data = AsyncStream<Data>.makeStream()
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
+            if (dataTask.response as? HTTPURLResponse)?.statusCode == 200 { data.continuation.yield(chunk) }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            data.continuation.finish()
+        }
     }
 
     func webSocket() -> URLSessionWebSocketTask {

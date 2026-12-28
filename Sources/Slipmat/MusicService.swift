@@ -8,13 +8,8 @@ struct ServiceLink: Decodable, Hashable {
 
     /// `nil` for a site that describes music but does not play it.
     var player: MusicService? {
-        switch service ?? kind {
-        case "apple", "apple_music": .apple
-        case "youtube_music": .youtubeMusic
-        case "youtube": kind == "youtube" ? .youtube : .youtubeMusic
-        case let name?: MusicService(rawValue: name)
-        case nil: nil
-        }
+        if kind == "youtube" && (service == nil || service == "youtube") { return .youtube }
+        return (service ?? kind).flatMap(MusicService.init(service:))
     }
 
     var name: String {
@@ -33,6 +28,14 @@ struct ServiceLink: Decodable, Hashable {
 /// to card.
 enum MusicService: String, CaseIterable {
     case spotify, apple, youtubeMusic, tidal, deezer, bandcamp, soundcloud, youtube
+
+    init?(service: String) {
+        switch service {
+        case "apple_music": self = .apple
+        case "youtube_music", "youtube": self = .youtubeMusic
+        default: self.init(rawValue: service)
+        }
+    }
 
     var name: String {
         switch self {
