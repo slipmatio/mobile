@@ -51,6 +51,7 @@ struct ComposerField: View {
                 if !isFocused { caret = nil }
             }
             #if os(Android)
+            .textInputAutocapitalization(.sentences)
             .textFieldContentPadding(top: 10, leading: inset, bottom: 10, trailing: 0)
             .composeModifier {
                 FieldModifier(
