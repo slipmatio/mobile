@@ -18,6 +18,13 @@ another device.
 The oldest loaded messages are visible for about 0.5 s in a debug build. Then the chat shows the
 correct place.
 
+### A gap below the composer after a command opens a sheet
+
+It happens when `/help`, `/bug` or `/feedback` closes its sheet, and stays until the user opens the chat
+again. The sheets of the voice recorder and the event menu do not cause it. The cause is unknown.
+These did not help: closing the keyboard before the sheet opens, a fixed height for the sheet, and a view
+of its own for each sheet.
+
 ## iOS
 
 ### A new message moves the list down in a short chat

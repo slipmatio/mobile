@@ -4,7 +4,7 @@ import Foundation
 enum Command: String, CaseIterable, Identifiable {
     case me, msg, whois, users, join, upload, undo, ignore, unignore
     case topic, kick, ban, unban, mute, unmute, op, deop
-    case part, help
+    case part, bug, feedback, help
 
     var id: String { rawValue }
 
@@ -19,6 +19,7 @@ enum Command: String, CaseIterable, Identifiable {
         case .kick, .mute: ["@name", "[reason]"]
         case .ban: ["@name", "[minutes]", "[reason]"]
         case .part: ["[reason]"]
+        case .bug, .feedback: ["[text]"]
         case .users, .upload, .undo, .help: []
         }
     }
@@ -43,6 +44,8 @@ enum Command: String, CaseIterable, Identifiable {
         case .op: "Make a person an admin"
         case .deop: "Take the admin rights from a person"
         case .part: "Leave the channel"
+        case .bug: "Report a bug in Slipmat"
+        case .feedback: "Tell us what you think of Slipmat"
         case .help: "Show all commands"
         }
     }
@@ -102,6 +105,7 @@ enum CommandResult {
     case help
     case choosePhotos
     case confirmDeletion(ChatMessage)
+    case write(Report)
 }
 
 extension ChatSession {
@@ -145,6 +149,8 @@ extension ChatSession {
             return .done(nil)
         case .help:
             return .help
+        case .bug, .feedback:
+            return .write(Report(kind: command == .bug ? .bug : .feedback, text: arguments, chatSlug: chat.slug))
         case .users:
             return .open(chat.infoScreen)
         case .upload:

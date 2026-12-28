@@ -22,6 +22,7 @@ struct MessageComposer: View {
     @State private var isOpeningAudio = false
     @State private var showsHelp = false
     @State private var deletion: ChatMessage?
+    @State private var report: Report?
     private static let maxLength = 300
 
     var body: some View {
@@ -52,6 +53,13 @@ struct MessageComposer: View {
                     limit: Chat.maxDraftPhotos - chat.draftPhotos.count, isChoosing: $isChoosingPhotos, attach: attach,
                     attachAudio: attach)
                 field
+            }
+            // Not beside the other sheet, because a view can have only one on Android.
+            .sheet(item: $report) { report in
+                ReportSheet(report: report) {
+                    chat.clearDraft()
+                    confirmation = ReportSheet.sentText
+                }
             }
         }
         .animation(.snappy(duration: 0.22), value: confirmation)
@@ -108,7 +116,7 @@ struct MessageComposer: View {
                     .padding(.top, 8)
                 }
                 if !chat.draftPhotos.isEmpty {
-                    DraftPhotos(chat: chat, openPhoto: openPhoto)
+                    DraftPhotos(photos: chat.draftPhotos, openPhoto: openPhoto) { chat.removeDraftPhoto($0) }
                         .transition(.opacity)
                 }
                 if chat.draftAudio != nil || isOpeningAudio {
@@ -277,8 +285,8 @@ struct MessageComposer: View {
             defer { isRunning = false }
             do {
                 try await action()
-                // The user can type on while the command runs, and the deletion still needs an answer.
-                if chat.draft == draft, deletion == nil { chat.clearDraft() }
+                // The user can type on while the command runs, and can still cancel a deletion or a report.
+                if chat.draft == draft, deletion == nil, report == nil { chat.clearDraft() }
             } catch {
                 problem = error.localizedDescription
             }
@@ -292,6 +300,7 @@ struct MessageComposer: View {
         case .help: showsHelp = true
         case .choosePhotos: isChoosingPhotos = true
         case .confirmDeletion(let message): deletion = message
+        case .write(let new): report = new
         }
     }
 }

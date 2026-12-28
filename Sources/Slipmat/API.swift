@@ -61,27 +61,43 @@ struct API: Sendable {
         return try await send(request)
     }
 
-    /// Sends a file with the fields of a form. `onProgress` gets the part that is sent, from 0 to 1.
+    struct File {
+        var field = "file"
+        let url: URL
+        let name: String
+        let type: String
+
+        /// A photo that `PhotoMaker` made.
+        static func photo(_ url: URL, field: String = "file") -> File {
+            let type = url.pathExtension
+            return File(field: field, url: url, name: "photo.\(type)", type: "image/\(type == "jpg" ? "jpeg" : type)")
+        }
+    }
+
+    /// Sends files with the fields of a form. `onProgress` gets the part that is sent, from 0 to 1.
     func upload(
-        _ path: String, fields: [String: String], file: URL, name: String, type: String,
-        onProgress: @escaping @Sendable (Double) -> Void
+        _ path: String, fields: [String: String] = [:], files: [File],
+        onProgress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> Data {
         let boundary = UUID().uuidString
         var body = Data()
         for (name, value) in fields {
             body += Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8)
         }
-        // Browsers write %22 for a quote, but Slipmat would show that in the name.
-        let name = name.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
-        body += Data("""
-            --\(boundary)\r
-            Content-Disposition: form-data; name="file"; filename="\(name)"\r
-            Content-Type: \(type)\r
-            \r
+        for file in files {
+            // Browsers write %22 for a quote, but Slipmat would show that in the name.
+            let name = file.name.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
+            body += Data("""
+                --\(boundary)\r
+                Content-Disposition: form-data; name="\(file.field)"; filename="\(name)"\r
+                Content-Type: \(file.type)\r
+                \r
 
-            """.utf8)
-        body += try Data(contentsOf: file)
-        body += Data("\r\n--\(boundary)--\r\n".utf8)
+                """.utf8)
+            body += try Data(contentsOf: file.url)
+            body += Data("\r\n".utf8)
+        }
+        body += Data("--\(boundary)--\r\n".utf8)
         var request = request(path)
         request.httpMethod = "POST"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -152,7 +168,7 @@ struct API: Sendable {
 
     private func send(_ request: URLRequest, upload: (body: Data, progress: UploadProgress)? = nil) async throws -> Data {
         var request = request
-        // Slipmat stores the file before it answers.
+        // Slipmat stores the files before it answers.
         request.timeoutInterval = upload == nil ? 15 : 180
         let call = "\(request.httpMethod!) \(request.url!.path)"
         let start = Date.now

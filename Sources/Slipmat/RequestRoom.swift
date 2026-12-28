@@ -220,8 +220,8 @@ import SkipFuse
         do {
             let reply: Reply = try await API.decode(
                 api.upload(
-                    "requests/\(session.id)/shoutout-audio/", fields: [:], file: take.file, name: "shoutout.m4a",
-                    type: "audio/mp4", onProgress: { _ in }))
+                    "requests/\(session.id)/shoutout-audio/",
+                    files: [API.File(url: take.file, name: "shoutout.m4a", type: "audio/mp4")]))
             recorder.take?.reference = reply.shoutoutAudioUrl
             return reply.shoutoutAudioUrl
         } catch let error as APIError {

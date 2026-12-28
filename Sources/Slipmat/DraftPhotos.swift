@@ -1,16 +1,17 @@
 import SwiftUI
 
-/// The photos that go with the next message.
+/// The photos that go with the next message or report.
 struct DraftPhotos: View {
-    let chat: Chat
+    let photos: [DraftPhoto]
     let openPhoto: (URL) -> Void
+    let remove: (DraftPhoto.ID) -> Void
     private static let height: CGFloat = 108
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(chat.draftPhotos) { draft in
+                    ForEach(photos) { draft in
                         tile(draft)
                             .transition(.scale(scale: 0.8).combined(with: .opacity))
                             .id(draft.id)
@@ -21,8 +22,8 @@ struct DraftPhotos: View {
             #if !os(Android)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             #endif
-            .onChange(of: chat.draftPhotos.count) { old, new in
-                guard new > old, let last = chat.draftPhotos.last else { return }
+            .onChange(of: photos.count) { old, new in
+                guard new > old, let last = photos.last else { return }
                 withAnimation { proxy.scrollTo(last.id, anchor: .trailing) }
             }
         }
@@ -67,7 +68,7 @@ struct DraftPhotos: View {
 
     private func removeButton(_ draft: DraftPhoto) -> some View {
         Button {
-            withAnimation(.snappy(duration: 0.25)) { chat.removeDraftPhoto(draft.id) }
+            withAnimation(.snappy(duration: 0.25)) { remove(draft.id) }
         } label: {
             Symbol("xmark", size: 10)
                 .foregroundStyle(.white)

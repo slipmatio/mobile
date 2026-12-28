@@ -13,6 +13,8 @@ struct SettingsView: View {
     @State private var problem: ActionProblem?
     @State private var asksToSignOut = false
     @State private var hasCopiedVersion = false
+    @State private var report: Report?
+    @State private var hasSentReport = false
     @State private var hasScrolledPastHeader = false
     @AppStorage("showImages") private var showsImages = true
     @AppStorage("showLinkPreviews") private var showsLinkPreviews = true
@@ -45,6 +47,9 @@ struct SettingsView: View {
         .tint(.white)
         #endif
         .problemAlert($problem)
+        .sheet(item: $report) { report in
+            ReportSheet(report: report) { hasSentReport = true }
+        }
         .task {
             if !settings.isLoaded { await settings.load() }
         }
@@ -70,6 +75,7 @@ struct SettingsView: View {
             music
             chat
             website
+            help
             about
             Section { signOut }
             Section { version }
@@ -265,6 +271,21 @@ struct SettingsView: View {
         }
     }
 
+    private var help: some View {
+        Section {
+            SettingButton(title: "Report a bug", symbol: "exclamationmark.triangle.fill", color: 0xD9822B) {
+                report = Report(kind: .bug)
+            }
+            SettingButton(title: "Send feedback", symbol: "bubble.left.fill", color: 0x388BFF) {
+                report = Report(kind: .feedback)
+            }
+        } header: {
+            title("Help")
+        } footer: {
+            if hasSentReport { Text(ReportSheet.sentText) }
+        }
+    }
+
     private var about: some View {
         Section {
             SettingLink(title: "Terms", symbol: "doc.text.fill", color: 0x56657A, url: Self.page("tos/"))
@@ -361,6 +382,18 @@ struct SettingLink: View {
     let symbol: String
     let color: Int
     let url: URL
+
+    var body: some View {
+        SettingButton(title: title, symbol: symbol, color: color, leavesApp: true) { openURL(url) }
+    }
+}
+
+struct SettingButton: View {
+    let title: String
+    let symbol: String
+    let color: Int
+    var leavesApp = false
+    let action: () -> Void
     #if os(Android)
     // The size of a symbol on Android includes the space around it.
     private static let symbolSize: CGFloat = 18
@@ -369,9 +402,7 @@ struct SettingLink: View {
     #endif
 
     var body: some View {
-        Button {
-            openURL(url)
-        } label: {
+        Button(action: action) {
             HStack(spacing: 14) {
                 Symbol(symbol, size: Self.symbolSize)
                     .foregroundStyle(.white)
@@ -384,7 +415,7 @@ struct SettingLink: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                ExternalArrow()
+                if leavesApp { ExternalArrow() }
             }
         }
         .card(EdgeInsets(top: 9, leading: 14, bottom: 9, trailing: 16))

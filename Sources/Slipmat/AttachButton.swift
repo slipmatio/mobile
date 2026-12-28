@@ -12,14 +12,15 @@ typealias PhotoLoader = @Sendable () async throws -> ChatMessage.Photo
 /// Gives the MP3 file that the user chose.
 typealias AudioLoader = @Sendable () async throws -> ChatMessage.Audio
 
-/// Lets the user choose photos from the library, take one with the camera, or choose an MP3 file.
+/// Lets the user choose photos from the library, take one with the camera, or choose an MP3 file if there is an
+/// `attachAudio`.
 struct AttachButton: View {
     /// How many more photos fit in the draft.
     let limit: Int
     /// Shows the photo library.
     @Binding var isChoosing: Bool
     let attach: ([PhotoLoader]) -> Void
-    let attachAudio: (@escaping AudioLoader) -> Void
+    var attachAudio: ((@escaping AudioLoader) -> Void)?
     #if !os(Android)
     @State private var chosen: [PhotosPickerItem] = []
     @State private var isChoosingAudio = false
@@ -31,7 +32,7 @@ struct AttachButton: View {
 
     var body: some View {
         button
-            .accessibilityLabel("Add a photo or an MP3 file")
+            .accessibilityLabel(attachAudio == nil ? "Add a photo" : "Add a photo or an MP3 file")
             #if os(Android)
             .onChange(of: isChoosing) {
                 guard isChoosing else { return }
@@ -57,7 +58,7 @@ struct AttachButton: View {
                 chosen = []
             }
             .fileImporter(isPresented: $isChoosingAudio, allowedContentTypes: [.mp3]) { result in
-                if case .success(let url) = result { attachAudio { try await AudioFiles.audio(from: url) } }
+                if case .success(let url) = result { attachAudio? { try await AudioFiles.audio(from: url) } }
             }
             #endif
             #if os(iOS)
@@ -76,7 +77,8 @@ struct AttachButton: View {
 
     private var button: some View {
         AttachMenu(
-            limit: limit, choosePhotos: { isChoosing = true }, takePhoto: takePhoto, chooseAudio: chooseAudio)
+            limit: limit, choosePhotos: { isChoosing = true }, takePhoto: takePhoto,
+            chooseAudio: attachAudio == nil ? nil : { chooseAudio() })
             #if !os(Android)
             .equatable()
             #endif
@@ -84,7 +86,7 @@ struct AttachButton: View {
 
     private func chooseAudio() {
         #if os(Android)
-        AndroidFiles.pickAudio { uri in attachAudio { try await AudioFiles.audio(from: uri) } }
+        AndroidFiles.pickAudio { uri in attachAudio? { try await AudioFiles.audio(from: uri) } }
         #else
         isChoosingAudio = true
         #endif
@@ -107,7 +109,7 @@ struct AttachMenu: View, Equatable {
     let limit: Int
     let choosePhotos: () -> Void
     let takePhoto: () -> Void
-    let chooseAudio: () -> Void
+    let chooseAudio: (() -> Void)?
 
     nonisolated static func == (a: AttachMenu, b: AttachMenu) -> Bool { a.limit == b.limit }
 
@@ -123,8 +125,10 @@ struct AttachMenu: View, Equatable {
                 }
                 .disabled(limit <= 0)
             }
-            Button(action: chooseAudio) {
-                SymbolLabel("MP3 file", symbol: "music.note")
+            if let chooseAudio {
+                Button(action: chooseAudio) {
+                    SymbolLabel("MP3 file", symbol: "music.note")
+                }
             }
         } label: {
             Symbol("plus", size: 18)

@@ -17,6 +17,7 @@ This project is in **alpha**. We're still evaluating the [Skip framework](https:
   - [x] Photo uploads
   - [x] Audio messages
   - [x] Slash commands
+  - [x] Bug reports and feedback
   - [x] Artist chat header
   - [x] Post as Artist/User for artist channels
   - [x] Android: let users choose whether Enter starts a new line (default) or sends the message.

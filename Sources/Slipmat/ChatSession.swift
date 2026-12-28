@@ -31,7 +31,7 @@ import SwiftUI
     private var chats: [Chat] = []
     /// The people whose messages the user does not see: those whom they have blocked, and those whom they ignore.
     private(set) var ignoredPIDs: Set<String> = []
-    private let api: API
+    let api: API
     private let store: Store
     private var lastFrameAt = Date.now
     /// The app stays connected in the background while it plays. Messages can then come on a screen that nobody sees.
@@ -189,13 +189,11 @@ import SwiftUI
             guard !Task.isCancelled else { return }
             do {
                 if let photo = message.photo?.source {
-                    let type = photo.pathExtension
-                    let uploaded: ChatMessage.Photo = try await upload(
-                        photo, name: "photo.\(type)", type: "image/\(type == "jpg" ? "jpeg" : type)", with: message, to: chat)
+                    let uploaded: ChatMessage.Photo = try await upload(.photo(photo), with: message, to: chat)
                     chat.setUploaded(uploaded, of: message.id)
                 } else if let audio = message.audio, let file = audio.file.map(UploadFiles.url) {
                     let uploaded: ChatMessage.Audio = try await upload(
-                        file, name: audio.originalFilename, type: audio.mimeType, with: message, to: chat)
+                        API.File(url: file, name: audio.originalFilename, type: audio.mimeType), with: message, to: chat)
                     chat.setUploaded(uploaded, of: message.id)
                     try? FileManager.default.removeItem(at: file)
                 } else {
@@ -234,14 +232,14 @@ import SwiftUI
     }
 
     private func upload<Reply: Decodable>(
-        _ file: URL, name: String, type: String, with message: ChatMessage, to chat: Chat
+        _ file: API.File, with message: ChatMessage, to chat: Chat
     ) async throws -> Reply {
         var fields = [
             "channel_slug": chat.slug, "id": message.id, "message": message.text,
             "as_user": "\(message.asArtist != true)", "as_artist": "\(message.asArtist == true)",
         ]
         fields["reply_to_id"] = message.replyTo?.id
-        return try await API.decode(api.upload("uploads/chat/", fields: fields, file: file, name: name, type: type) { part in
+        return try await API.decode(api.upload("uploads/chat/", fields: fields, files: [file]) { part in
             Task { @MainActor in
                 if message.id == chat.sends.first?.id { chat.uploadProgress[message.id] = part }
             }
