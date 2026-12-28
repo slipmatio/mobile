@@ -11,6 +11,8 @@ struct MessageComposer: View {
     /// Live chat differs from normal chat on purpose. In live chat, the return key must always send the message, and no
     /// user setting may change that.
     let isLive: Bool
+    /// Only Android has the switch for this, in `SettingsView`.
+    @AppStorage("enterSends") private var enterSends = false
     private var reply: ChatMessage.Quote? { isLive ? nil : chat.draftReply }
     @State private var problem: String?
     /// What a command has done. It goes away by itself.
@@ -120,7 +122,8 @@ struct MessageComposer: View {
                 ComposerField(
                     text: $chat.draft, caret: $caret, highlights: chats.mentionRanges(in: chat) + commandRange,
                     prompt: prompt, inset: canPostAsArtist ? 46 : 16, pastePhotos: attach,
-                    replyID: reply?.id, submit: isLive ? { if canSend, !isRunning { send() } } : nil)
+                    replyID: reply?.id, submit: isLive || enterSends ? { if canSend, !isRunning { send() } } : nil,
+                    shiftStartsLine: !isLive)
                 ZStack {
                     if !isLive, isEmpty, !isOpeningAudio {
                         VoiceButton(sendTitle: sendTitle, send: send)

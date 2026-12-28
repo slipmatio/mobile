@@ -19,7 +19,7 @@ This project is in **alpha**. We're still evaluating the [Skip framework](https:
   - [x] Slash commands
   - [x] Artist chat header
   - [x] Post as Artist/User for artist channels
-  - [ ] Android: let users choose whether Enter starts a new line (default) or sends the message.
+  - [x] Android: let users choose whether Enter starts a new line (default) or sends the message.
     In live events, Enter always sends.
 - [ ] Events
   - [x] Upcoming / live event list

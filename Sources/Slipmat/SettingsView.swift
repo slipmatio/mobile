@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var hasScrolledPastHeader = false
     @AppStorage("showImages") private var showsImages = true
     @AppStorage("showLinkPreviews") private var showsLinkPreviews = true
+    @AppStorage("enterSends") private var enterSends = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -243,6 +244,9 @@ struct SettingsView: View {
         Section {
             SettingToggle(title: "Show images", isOn: $showsImages)
             SettingToggle(title: "Show link previews", isOn: $showsLinkPreviews)
+            #if os(Android)
+            SettingToggle(title: "Enter sends the message", isOn: $enterSends)
+            #endif
         } header: {
             title("Chat")
         } footer: {

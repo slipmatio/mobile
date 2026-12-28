@@ -18,6 +18,8 @@ struct ComposerField: View {
     let replyID: String?
     /// What the return key of the keyboard does. If it is `nil`, the key starts a new line.
     var submit: (() -> Void)?
+    /// Whether Shift and Return on a hardware keyboard start a new line on Android, also if there is a `submit`.
+    var shiftStartsLine = false
 
     #if os(iOS)
     var body: some View {
@@ -59,7 +61,8 @@ struct ComposerField: View {
             .composeModifier {
                 FieldModifier(
                     highlights: highlights.flatMap { [$0.lowerBound, $0.upperBound] }, hex: Theme.linkHex,
-                    submits: submit != nil, onSubmit: { submit?() }, onMove: { caret = $0 < 0 ? nil : $0 })
+                    submits: submit != nil, shiftStartsLine: shiftStartsLine, onSubmit: { submit?() },
+                    onMove: { caret = $0 < 0 ? nil : $0 })
             }
             #endif
     }
@@ -208,6 +211,7 @@ private struct ComposerTextView: UIViewRepresentable {
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -225,16 +229,19 @@ struct FieldModifier: ContentModifier {
     let highlights: [Int]
     let hex: Int
     let submits: Bool
+    let shiftStartsLine: Bool
     let onSubmit: () -> Void
     let onMove: (Int) -> Void
 
     // For the reason, see "passing non-escaping parameter" in `learnings.md`.
     init(
-        highlights: [Int], hex: Int, submits: Bool, onSubmit: @escaping () -> Void, onMove: @escaping (Int) -> Void
+        highlights: [Int], hex: Int, submits: Bool, shiftStartsLine: Bool, onSubmit: @escaping () -> Void,
+        onMove: @escaping (Int) -> Void
     ) {
         self.highlights = highlights
         self.hex = hex
         self.submits = submits
+        self.shiftStartsLine = shiftStartsLine
         self.onSubmit = onSubmit
         self.onMove = onMove
     }
@@ -258,7 +265,7 @@ struct FieldModifier: ContentModifier {
                 },
                 // A hardware keyboard has no action key.
                 modifier: options.modifier.onPreviewKeyEvent { event in
-                    guard submits, event.key == Key.Enter else { return false }
+                    guard submits, event.key == Key.Enter, !(shiftStartsLine && event.isShiftPressed) else { return false }
                     if event.type == KeyEventType.KeyDown { onSubmit() }
                     return true
                 },
