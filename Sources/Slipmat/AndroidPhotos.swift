@@ -57,7 +57,12 @@ final class AndroidPhotos {
     }
 
     static func isGIF(_ uri: String) -> Bool {
-        return ProcessInfo.processInfo.androidContext.contentResolver.getType(Uri.parse(uri)) == "image/gif"
+        do {
+            return ProcessInfo.processInfo.androidContext.contentResolver.getType(Uri.parse(uri)) == "image/gif"
+        } catch {
+            // A clipboard URI can expire. Let the decoder report an unreadable photo.
+            return false
+        }
     }
 
     /// Returns the width and the height, or nothing if the file is too large.

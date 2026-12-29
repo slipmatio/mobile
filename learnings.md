@@ -315,6 +315,12 @@ closure for the result, as `PhotoCache.load` does.
 It happens when an `if` before the field in the same stack adds or removes a view: Skip then makes
 the field again. Put the `if` in a stack of its own, which is always there.
 
+## Android: a text field misses every second letter
+
+With Gboard open, run `adb shell input text abcdefghij`. If letters are missing, check
+`adb logcat -s ImeTracker:I` for `ATTACH_NEW_INPUT` after each letter. The field can keep focus
+while the keyboard reconnects. See `OutputTransformation` in `AndroidComposerField`.
+
 ## Android: "Unresolved reference 'UIApplication'" in generated Kotlin
 
 `UIApplication.shared.androidActivity` comes from SkipUI. Add `import SwiftUI` to the file with the

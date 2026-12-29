@@ -44,30 +44,44 @@ struct ComposerField: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
+        field
+            .focused($isFocused)
+            .onChange(of: replyID) { if replyID != nil { isFocused = true } }
+            .onChange(of: isFocused) {
+                if !isFocused { caret = nil }
+            }
+    }
+
+    #if os(Android)
+    private var field: some View {
+        ComposeView {
+            AndroidComposerField(
+                text: text, caret: caret ?? text.utf16.count, prompt: prompt, inset: Int(inset),
+                highlights: highlights.flatMap { [$0.lowerBound, $0.upperBound] }, hex: Theme.linkHex,
+                submits: submit != nil, shiftStartsLine: shiftStartsLine, onSubmit: { submit?() },
+                onEdit: { value, offset in
+                    if text != value { text = value }
+                    caret = isFocused && offset >= 0 ? offset : nil
+                },
+                onPaste: { photo in
+                    pastePhotos([{
+                        // The keyboard grants read access only while we hold its content.
+                        defer { withExtendedLifetime(photo) {} }
+                        return try await PhotoMaker.shared.photo(from: photo.uri)
+                    }])
+                })
+        }
+    }
+    #else
+    private var field: some View {
         TextField(prompt, text: $text, selection: selection, axis: .vertical)
             .textFieldStyle(.plain)
             // The prompt has the same limit, and a long name must not wrap.
             .lineLimit(text.isEmpty ? 1 : 6)
             .font(.system(size: 17))
             .foregroundStyle(.white)
-            .focused($isFocused)
-            .onChange(of: replyID) { if replyID != nil { isFocused = true } }
-            .onChange(of: isFocused) {
-                if !isFocused { caret = nil }
-            }
-            #if os(Android)
-            .textInputAutocapitalization(.sentences)
-            .textFieldContentPadding(top: 10, leading: inset, bottom: 10, trailing: 0)
-            .composeModifier {
-                FieldModifier(
-                    highlights: highlights.flatMap { [$0.lowerBound, $0.upperBound] }, hex: Theme.linkHex,
-                    submits: submit != nil, shiftStartsLine: shiftStartsLine, onSubmit: { submit?() },
-                    onMove: { caret = $0 < 0 ? nil : $0 })
-            }
-            #endif
     }
 
-    /// Only moves the caret. `FieldModifier` reports where it is, because Skip cannot read a `TextSelection`.
     private var selection: Binding<TextSelection?> {
         Binding {
             caret.map { offset in
@@ -76,6 +90,7 @@ struct ComposerField: View {
             }
         } set: { _ in }
     }
+    #endif
     #endif
 }
 
@@ -207,71 +222,160 @@ private struct ComposerTextView: UIViewRepresentable {
 }
 #endif
 
+#if os(Android)
+extension PastedPhoto: @unchecked Sendable {}
+#endif
+
 #if SKIP
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.TransferableContent
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-/// Colors parts of a text field, and reports the caret, or -1 if there is a selection. It also makes the return key submit
-/// the text: the `onSubmit` of Skip takes the focus from the field.
-struct FieldModifier: ContentModifier {
+// SKIP INSERT: @OptIn(ExperimentalFoundationApi::class)
+final class PastedPhoto {
+    let uri: String
+    private let content: TransferableContent
+
+    // SKIP @nobridge
+    init(uri: String, content: TransferableContent) {
+        self.uri = uri
+        self.content = content
+    }
+}
+
+/// The multiline field of Skip uses `BasicTextField(value:)`. Only `BasicTextField(state:)` sends images to `contentReceiver`.
+struct AndroidComposerField: ContentComposer {
+    let text: String
+    let caret: Int
+    let prompt: String
+    let inset: Int
     /// The start and the end of each part in turn, because Skip cannot bridge an array of ranges.
     let highlights: [Int]
     let hex: Int
     let submits: Bool
     let shiftStartsLine: Bool
     let onSubmit: () -> Void
-    let onMove: (Int) -> Void
+    let onEdit: (String, Int) -> Void
+    let onPaste: (PastedPhoto) -> Void
 
     // For the reason, see "passing non-escaping parameter" in `learnings.md`.
     init(
-        highlights: [Int], hex: Int, submits: Bool, shiftStartsLine: Bool, onSubmit: @escaping () -> Void,
-        onMove: @escaping (Int) -> Void
+        text: String, caret: Int, prompt: String, inset: Int, highlights: [Int], hex: Int, submits: Bool,
+        shiftStartsLine: Bool, onSubmit: @escaping () -> Void, onEdit: @escaping (String, Int) -> Void,
+        onPaste: @escaping (PastedPhoto) -> Void
     ) {
+        self.text = text
+        self.caret = caret
+        self.prompt = prompt
+        self.inset = inset
         self.highlights = highlights
         self.hex = hex
         self.submits = submits
         self.shiftStartsLine = shiftStartsLine
         self.onSubmit = onSubmit
-        self.onMove = onMove
+        self.onEdit = onEdit
+        self.onPaste = onPaste
     }
 
-    func modify(view: any View) -> any View {
-        let color = androidx.compose.ui.graphics.Color(red: (hex >> 16) & 0xFF, green: (hex >> 8) & 0xFF, blue: hex & 0xFF)
-        return view.material3TextField { options in
-            options.copy(
-                onValueChange: { value in
-                    onMove(value.selection.collapsed ? value.selection.start : -1)
-                    options.onValueChange(value)
-                },
-                visualTransformation: VisualTransformation { text in
-                    let styled = AnnotatedString.Builder(text)
-                    for index in stride(from: 0, to: highlights.count, by: 2) {
-                        if highlights[index + 1] <= text.length {
-                            styled.addStyle(SpanStyle(color: color), highlights[index], highlights[index + 1])
-                        }
-                    }
-                    return TransformedText(styled.toAnnotatedString(), OffsetMapping.Identity)
-                },
-                // A hardware keyboard has no action key.
-                modifier: options.modifier.onPreviewKeyEvent { event in
-                    guard submits, event.key == Key.Enter, !(shiftStartsLine && event.isShiftPressed) else { return false }
-                    if event.type == KeyEventType.KeyDown { onSubmit() }
-                    return true
-                },
-                keyboardOptions: submits ? options.keyboardOptions.copy(imeAction: ImeAction.Send) : options.keyboardOptions,
-                keyboardActions: submits ? KeyboardActions(onSend: { onSubmit() }) : options.keyboardActions)
+    // SKIP INSERT: @OptIn(ExperimentalFoundationApi::class)
+    @Composable func Compose(context: ComposeContext) {
+        let state = remember { TextFieldState(initialText: text, initialSelection: TextRange(caret)) }
+        let lastText = remember { mutableStateOf(text) }
+        let edit = rememberUpdatedState(onEdit)
+        // Only edits from outside the field, such as a completed mention, should move the caret.
+        SideEffect {
+            if lastText.value != text {
+                lastText.value = text
+                state.edit {
+                    replace(0, length, text)
+                    selection = TextRange(min(caret, length))
+                }
+            }
         }
+        LaunchedEffect(state) {
+            snapshotFlow { TextFieldValue(text: state.text.toString(), selection: state.selection) }.collect { value in
+                lastText.value = value.text
+                edit.value(value.text, value.selection.collapsed ? value.selection.start : -1)
+            }
+        }
+        let modifier = context.modifier.fillWidth()
+            .contentReceiver { content in
+                guard content.hasMediaType(MediaType.Image) else { return content }
+                return content.consume { item in
+                    guard let uri = item.uri, uri.scheme == "content", item.text == nil else { return false }
+                    onPaste(PastedPhoto(uri: uri.toString(), content: content))
+                    return true
+                }
+            }
+            .onPreviewKeyEvent { event in
+                guard submits, event.key == Key.Enter, !(shiftStartsLine && event.isShiftPressed) else { return false }
+                if event.type == KeyEventType.KeyDown { onSubmit() }
+                return true
+            }
+        let color = androidx.compose.ui.graphics.Color(red: (hex >> 16) & 0xFF, green: (hex >> 8) & 0xFF, blue: hex & 0xFF)
+        let style = TextStyle(color: androidx.compose.ui.graphics.Color.White, fontSize: 17.sp)
+        let ranges = rememberUpdatedState(highlights)
+        // A new transformation restarts the keyboard session and loses keystrokes.
+        let transformation = remember(hex) {
+            OutputTransformation {
+                let offsets = ranges.value
+                for index in stride(from: 0, to: offsets.count, by: 2) {
+                    if offsets[index + 1] <= length {
+                        addStyle(SpanStyle(color: color), offsets[index], offsets[index + 1])
+                    }
+                }
+            }
+        }
+        BasicTextField(
+            state: state, modifier: modifier, textStyle: style, cursorBrush: SolidColor(color),
+            keyboardOptions: KeyboardOptions(
+                capitalization: KeyboardCapitalization.Sentences, imeAction: submits ? ImeAction.Send : ImeAction.Default),
+            onKeyboardAction: submits ? KeyboardActionHandler { _ in onSubmit() } : nil,
+            lineLimits: TextFieldLineLimits.MultiLine(maxHeightInLines: 6), outputTransformation: transformation,
+            decorator: TextFieldDecorator { inner in
+                Box(modifier: Modifier.padding(start: inset.dp, top: 10.dp, bottom: 10.dp)) {
+                    if state.text.isEmpty() {
+                        androidx.compose.material3.Text(
+                            text: prompt, style: style, color: androidx.compose.ui.graphics.Color.LightGray, maxLines: 1)
+                    }
+                    inner()
+                }
+            })
     }
 }
 #endif
