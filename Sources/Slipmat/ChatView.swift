@@ -164,11 +164,6 @@ struct ChatTitle: View {
 struct PhotoViewer: View {
     @Environment(\.dismiss) private var dismiss
     let url: URL
-    @State private var photoSize = CGSize.zero
-    @State private var scale: CGFloat = 1
-    @State private var offset = CGSize.zero
-    @State private var drag = CGSize.zero
-    @GestureState private var pinch: MagnifyGesture.Value? = nil
     @State private var saving = false
     @State private var saved = false
     @State private var problem: ActionProblem?
@@ -177,10 +172,8 @@ struct PhotoViewer: View {
         ZStack(alignment: .topTrailing) {
             Color.black
                 .ignoresSafeArea()
-            GeometryReader { frame in
-                photo(in: frame.size)
-            }
-            .ignoresSafeArea()
+            ZoomablePhoto(url: url, dismiss: { dismiss() })
+                .ignoresSafeArea()
             HStack(spacing: 12) {
                 Button {
                     saving = true
@@ -214,62 +207,6 @@ struct PhotoViewer: View {
             .frame(width: 40, height: 40)
             .background(Color.black.opacity(0.5))
             .clipShape(Circle())
-    }
-
-    private func photo(in size: CGSize) -> some View {
-        let zoom = min(6, max(1, scale * (pinch?.magnification ?? 1)))
-        let position = position(in: size, zoom: zoom, at: pinch?.startLocation)
-        return RemotePhoto(url: url, maxPixels: 4096, contentMode: .fit)
-            .onGeometryChange(for: CGSize.self, of: \.size) { photoSize = $0 }
-            .scaleEffect(zoom)
-            .offset(position)
-            .frame(width: size.width, height: size.height)
-            #if !os(Android)
-            .contentShape(Rectangle())
-            #endif
-            .gesture(
-                MagnifyGesture()
-                    .updating($pinch) { value, state, _ in state = value }
-                    .onEnded { value in
-                        let zoom = min(6, max(1, scale * value.magnification))
-                        offset = self.position(in: size, zoom: zoom, at: value.startLocation)
-                        scale = zoom
-                    }
-            )
-            .gesture(
-                DragGesture()
-                    .onChanged { drag = $0.translation }
-                    .onEnded { value in
-                        if scale > 1 {
-                            offset = self.position(in: size, zoom: scale, at: nil)
-                            drag = .zero
-                        } else if abs(value.translation.height) > 120 {
-                            dismiss()
-                        } else {
-                            withAnimation { drag = .zero }
-                        }
-                    }
-            )
-            .onTapGesture(count: 2) { point in
-                withAnimation(.snappy) {
-                    let zoom: CGFloat = scale == 1 ? 3 : 1
-                    offset = self.position(in: size, zoom: zoom, at: point)
-                    scale = zoom
-                }
-            }
-    }
-
-    private func position(in size: CGSize, zoom: CGFloat, at point: CGPoint?) -> CGSize {
-        guard zoom > 1 else { return CGSize(width: 0, height: drag.height) }
-        func axis(_ offset: CGFloat, _ drag: CGFloat, _ point: CGFloat?, _ length: CGFloat, _ photo: CGFloat) -> CGFloat {
-            let limit = max(0, (photo * zoom - length) / 2)
-            let anchor = (point ?? length / 2) - length / 2
-            let moved = anchor + (offset - anchor) * zoom / scale + drag
-            return min(limit, max(-limit, moved))
-        }
-        return CGSize(
-            width: axis(offset.width, drag.width, point?.x, size.width, photoSize.width),
-            height: axis(offset.height, drag.height, point?.y, size.height, photoSize.height))
     }
 }
 
